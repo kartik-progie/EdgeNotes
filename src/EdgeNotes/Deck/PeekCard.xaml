@@ -1,33 +1,38 @@
 <!--
-  The paper card that slides out of the screen edge when you hover a tab.
-  It shows the note read-only: title, body (checklists, bullets...), "edited 3d",
-  and a slightly darker strip with the title written vertically (like the tab
-  continuing into the card). Content is filled in from PeekCard.xaml.cs.
+  The peek card: the hovered tab "pulled out" of the screen edge, like Peeky Notes.
+
+    ┌──────────────────────────────┬─┬────┐
+    │ Title                         │ │ T  │   square on the screen-edge side,
+    │ handwritten text, 20-unit     │ │ I  │   rounded on the other side,
+    │ lines, whole lines only       │ │ T  │   flat (no shadow), 280 x 195
+    │                               │ │ L  │
+    │ edited 3d                     │ │ E  │   divider line + deeper-shade strip
+    └──────────────────────────────┴─┴────┘
+
+  It lives inside its DeckTab (see DeckTab.xaml), so it always sits exactly where
+  the tab is. It slides sideways out of / back into the screen edge.
 -->
 <UserControl x:Class="EdgeNotes.Deck.PeekCard"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Focusable="False"
-             Cursor="Hand">
+             HorizontalAlignment="Left"
+             VerticalAlignment="Top">
     <UserControl.RenderTransform>
-        <!-- X = slide in/out of the edge. Y = vertical position next to the hovered tab. -->
+        <!-- X = slide out of / into the screen edge. -->
         <TranslateTransform x:Name="Slide" />
     </UserControl.RenderTransform>
 
-    <Border x:Name="Paper" CornerRadius="0,14,14,0">
-        <Border.Effect>
-            <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="4"
-                              Direction="270" Opacity="0.30" />
-        </Border.Effect>
-
+    <Border x:Name="Paper" CornerRadius="0,13,13,0">
         <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="Col0" Width="*" />
-                <ColumnDefinition x:Name="Col1" Width="30" />
+                <ColumnDefinition x:Name="Col1" Width="1" />
+                <ColumnDefinition x:Name="Col2" Width="27" />
             </Grid.ColumnDefinitions>
 
             <!-- Note content -->
-            <Grid x:Name="ContentGrid" Grid.Column="0" Margin="22,18,14,14">
+            <Grid x:Name="ContentGrid" Grid.Column="0" Margin="16,12,10,9">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
@@ -35,20 +40,25 @@
                 </Grid.RowDefinitions>
 
                 <TextBlock x:Name="TitleText"
-                           FontSize="17" FontWeight="Bold"
+                           Height="20"
+                           FontSize="14" FontWeight="Bold"
                            TextTrimming="CharacterEllipsis" />
 
-                <!-- Clips long notes; the footer always stays visible. -->
-                <Border Grid.Row="1" ClipToBounds="True" Margin="0,8,0,6">
+                <!-- Height is set in code to a whole number of lines, so no line is ever cut in half. -->
+                <Border x:Name="BodyClip" Grid.Row="1" ClipToBounds="True"
+                        VerticalAlignment="Top" Margin="0,3,0,0">
                     <StackPanel x:Name="BodyPanel" />
                 </Border>
 
                 <TextBlock x:Name="EditedText" Grid.Row="2"
-                           FontSize="11.5" Opacity="0.6" />
+                           Height="14" FontSize="10.5" />
             </Grid>
 
-            <!-- Darker title strip on the outer side -->
-            <Border x:Name="Strip" Grid.Column="1" CornerRadius="0,14,14,0">
+            <!-- Thin darker line between the text and the title strip -->
+            <Border x:Name="Divider" Grid.Column="1" />
+
+            <!-- Title strip in the deeper shade, label written vertically -->
+            <Border x:Name="Strip" Grid.Column="2" CornerRadius="0,13,13,0">
                 <TextBlock x:Name="StripTitle"
                            HorizontalAlignment="Center" VerticalAlignment="Center"
                            FontSize="10.5" FontWeight="SemiBold"

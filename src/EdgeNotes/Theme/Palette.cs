@@ -5,20 +5,23 @@ using Microsoft.Win32;
 namespace EdgeNotes.Theme;
 
 /// <summary>
-/// The soft pastel "paper" colors, the ink drawn on them, and the few colors that
+/// The pastel "paper" colours, the ink drawn on them, and the few colours that
 /// change between light and dark theme.
 ///
-/// In dark theme the papers are dimmed a little (less glare at night) and the
-/// small lists / "+" button turn dark. Ink stays dark: it sits on pastel paper.
-/// Brushes are frozen (faster in WPF) and rebuilt when the theme changes.
+/// Matched to Peeky Notes (measured from your screen recording):
+///   • the paper (pills at rest, cards, editor) is a bright pastel - never dimmed, even in dark mode
+///   • the tabs and the card's title strip use a deeper shade of the same colour
+///   • labels are a soft slate grey; ticked items turn grey and get crossed out
+/// Brushes are frozen (faster in WPF).
 /// </summary>
 public static class Palette
 {
-    private static readonly Dictionary<NoteColor, Color> BasePaper = new()
+    // Bright paper colours. Mint, yellow and pink are measured from Peeky Notes.
+    private static readonly Dictionary<NoteColor, Color> PaperColors = new()
     {
-        [NoteColor.Yellow] = Color.FromRgb(0xF8, 0xDF, 0x8F),
-        [NoteColor.Pink]   = Color.FromRgb(0xF6, 0xC9, 0xD6),
-        [NoteColor.Mint]   = Color.FromRgb(0xBF, 0xE6, 0xD1),
+        [NoteColor.Yellow] = Color.FromRgb(0xF8, 0xE3, 0x93),
+        [NoteColor.Pink]   = Color.FromRgb(0xF5, 0xC3, 0xD6),
+        [NoteColor.Mint]   = Color.FromRgb(0xBD, 0xEE, 0xD1),
         [NoteColor.Blue]   = Color.FromRgb(0xC2, 0xDA, 0xF4),
         [NoteColor.Purple] = Color.FromRgb(0xD9, 0xCC, 0xF2),
         [NoteColor.Orange] = Color.FromRgb(0xF8, 0xD0, 0xA8),
@@ -26,28 +29,64 @@ public static class Palette
         [NoteColor.Green]  = Color.FromRgb(0xD0, 0xE8, 0xAC),
     };
 
-    // ---- the same in both themes
+    // Deeper shade for tabs and the title strip. The first three are measured from
+    // Peeky Notes; the others follow the same recipe (a bit darker, a bit richer).
+    private static readonly Dictionary<NoteColor, Color> DeepColors = new()
+    {
+        [NoteColor.Yellow] = Color.FromRgb(0xF3, 0xD4, 0x77),
+        [NoteColor.Pink]   = Color.FromRgb(0xE9, 0xAE, 0xC4),
+        [NoteColor.Mint]   = Color.FromRgb(0xA0, 0xD3, 0xB8),
+        [NoteColor.Blue]   = Color.FromRgb(0xA8, 0xC6, 0xEC),
+        [NoteColor.Purple] = Color.FromRgb(0xC6, 0xB4, 0xEA),
+        [NoteColor.Orange] = Color.FromRgb(0xF1, 0xBC, 0x88),
+        [NoteColor.Grey]   = Color.FromRgb(0xC9, 0xC8, 0xC4),
+        [NoteColor.Green]  = Color.FromRgb(0xBC, 0xDA, 0x8E),
+    };
 
-    /// <summary>Faded dark ink used for small labels (tab titles, timestamps).</summary>
-    public static readonly SolidColorBrush SoftInk = Freeze(new SolidColorBrush(Color.FromArgb(0x9A, 0x2B, 0x26, 0x1E)));
+    private static readonly Dictionary<NoteColor, SolidColorBrush> PaperBrushes =
+        PaperColors.ToDictionary(kv => kv.Key, kv => Solid(kv.Value));
+    private static readonly Dictionary<NoteColor, SolidColorBrush> DeepBrushes =
+        DeepColors.ToDictionary(kv => kv.Key, kv => Solid(kv.Value));
+    private static readonly Dictionary<NoteColor, SolidColorBrush> DividerBrushes =
+        DeepColors.ToDictionary(kv => kv.Key, kv => Solid(Scale(kv.Value, 0.89)));
 
-    /// <summary>Dark translucent strip behind the pills when the deck is at rest.</summary>
-    public static readonly SolidColorBrush Rail = Freeze(new SolidColorBrush(Color.FromArgb(0x66, 0x18, 0x18, 0x1C)));
+    // ---- inks (the same in both themes, because they sit on pastel paper)
 
-    /// <summary>Main dark ink for note text.</summary>
-    public static readonly SolidColorBrush Ink = Freeze(new SolidColorBrush(Color.FromRgb(0x2E, 0x2A, 0x24)));
+    /// <summary>Main dark ink for note text (kept: warm brown-black).</summary>
+    public static readonly SolidColorBrush Ink = Solid(Color.FromRgb(0x2E, 0x2A, 0x24));
 
-    /// <summary>Faded ink for ticked checklist items.</summary>
-    public static readonly SolidColorBrush DoneInk = Freeze(new SolidColorBrush(Color.FromArgb(0x80, 0x2E, 0x2A, 0x24)));
+    /// <summary>Card titles - Peeky's near-black.</summary>
+    public static readonly SolidColorBrush TitleInk = Solid(Color.FromRgb(0x2A, 0x24, 0x24));
 
-    /// <summary>Text color for links inside notes.</summary>
-    public static readonly SolidColorBrush LinkInk = Freeze(new SolidColorBrush(Color.FromRgb(0x2F, 0x5B, 0x9A)));
+    /// <summary>Labels on tabs and on the card's title strip: soft slate grey, slightly see-through.</summary>
+    public static readonly SolidColorBrush LabelInk = Solid(Color.FromArgb(0xB8, 0x3A, 0x42, 0x48));
 
-    // ---- theme-dependent (set by ApplyTheme)
+    /// <summary>The "edited 3d" footer.</summary>
+    public static readonly SolidColorBrush FooterInk = Solid(Color.FromArgb(0x80, 0x2E, 0x2A, 0x24));
 
-    private static Dictionary<NoteColor, Color> _paper = null!;
-    private static Dictionary<NoteColor, SolidColorBrush> _paperBrushes = null!;
-    private static Dictionary<NoteColor, SolidColorBrush> _stripBrushes = null!;
+    /// <summary>Ticked checklist text: grey, crossed out.</summary>
+    public static readonly SolidColorBrush DoneText = Solid(Color.FromRgb(0x6E, 0x70, 0x64));
+
+    /// <summary>The thin ✓ in front of a ticked item.</summary>
+    public static readonly SolidColorBrush TickInk = Solid(Color.FromArgb(0x99, 0x2E, 0x2A, 0x24));
+
+    /// <summary>Faded ink for ticked items in the editor.</summary>
+    public static readonly SolidColorBrush DoneInk = Solid(Color.FromArgb(0x80, 0x2E, 0x2A, 0x24));
+
+    /// <summary>Older name for <see cref="LabelInk"/>, used by a few small labels.</summary>
+    public static readonly SolidColorBrush SoftInk = LabelInk;
+
+    /// <summary>Text colour for links inside notes.</summary>
+    public static readonly SolidColorBrush LinkInk = Solid(Color.FromRgb(0x2F, 0x5B, 0x9A));
+
+    /// <summary>The faint capsule behind the pills at rest: a touch lighter than the wallpaper, like Peeky's.</summary>
+    public static readonly SolidColorBrush Rail = Solid(Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF));
+
+    /// <summary>The round "+" button: white with a dark cross in both themes (like Peeky).</summary>
+    public static readonly SolidColorBrush PlusBackground = Solid(Colors.White);
+    public static readonly SolidColorBrush PlusInk = Solid(Color.FromRgb(0x3A, 0x36, 0x30));
+
+    // ---- theme-dependent (set by ApplyTheme): only the small note lists change
 
     /// <summary>Background of the small "More notes / All notes" lists.</summary>
     public static SolidColorBrush ListBackground { get; private set; } = null!;
@@ -58,30 +97,18 @@ public static class Palette
     /// <summary>Row highlight on those lists.</summary>
     public static SolidColorBrush ListHover { get; private set; } = null!;
 
-    /// <summary>The round "+" button and its cross.</summary>
-    public static SolidColorBrush PlusBackground { get; private set; } = null!;
-    public static SolidColorBrush PlusInk { get; private set; } = null!;
-
     /// <summary>True while the dark theme is in use.</summary>
     public static bool IsDark { get; private set; }
 
     static Palette() => ApplyTheme(dark: false);
 
-    /// <summary>Switches every theme-dependent color. Callers then refresh their windows.</summary>
+    /// <summary>Switches the theme-dependent colours. Note paper stays bright in both themes.</summary>
     public static void ApplyTheme(bool dark)
     {
         IsDark = dark;
-        double dim = dark ? 0.86 : 1.0;
-
-        _paper = BasePaper.ToDictionary(kv => kv.Key, kv => Scale(kv.Value, dim));
-        _paperBrushes = _paper.ToDictionary(kv => kv.Key, kv => Freeze(new SolidColorBrush(kv.Value)));
-        _stripBrushes = _paper.ToDictionary(kv => kv.Key, kv => Freeze(new SolidColorBrush(Scale(kv.Value, 0.93))));
-
         ListBackground = Solid(dark ? Color.FromRgb(0x2E, 0x2C, 0x29) : Color.FromRgb(0xFB, 0xF8, 0xF1));
         ListInk = Solid(dark ? Color.FromRgb(0xEC, 0xE8, 0xE0) : Color.FromRgb(0x2E, 0x2A, 0x24));
         ListHover = Solid(dark ? Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x12, 0, 0, 0));
-        PlusBackground = Solid(dark ? Color.FromRgb(0x3A, 0x38, 0x34) : Color.FromRgb(0xF6, 0xF4, 0xEF));
-        PlusInk = Solid(dark ? Color.FromRgb(0xE6, 0xE1, 0xD8) : Color.FromRgb(0x4A, 0x46, 0x3F));
     }
 
     /// <summary>Is Windows set to dark mode for apps?</summary>
@@ -91,20 +118,25 @@ public static class Palette
         return key?.GetValue("AppsUseLightTheme") is int value && value == 0;
     }
 
-    public static Color Paper(NoteColor color) => _paper[color];
+    /// <summary>The bright paper colour (pills, cards, editor).</summary>
+    public static Color Paper(NoteColor color) => PaperColors[color];
 
-    public static SolidColorBrush PaperBrush(NoteColor color) => _paperBrushes[color];
+    public static SolidColorBrush PaperBrush(NoteColor color) => PaperBrushes[color];
 
-    /// <summary>A slightly darker shade of the paper, for the title strip on the peek card.</summary>
-    public static SolidColorBrush StripBrush(NoteColor color) => _stripBrushes[color];
+    /// <summary>The deeper shade: tabs and the card's title strip.</summary>
+    public static Color Deep(NoteColor color) => DeepColors[color];
+
+    public static SolidColorBrush StripBrush(NoteColor color) => DeepBrushes[color];
+
+    /// <summary>The thin line between the card text and its title strip.</summary>
+    public static SolidColorBrush DividerBrush(NoteColor color) => DividerBrushes[color];
 
     private static Color Scale(Color c, double factor) =>
         Color.FromRgb((byte)(c.R * factor), (byte)(c.G * factor), (byte)(c.B * factor));
 
-    private static SolidColorBrush Solid(Color color) => Freeze(new SolidColorBrush(color));
-
-    private static SolidColorBrush Freeze(SolidColorBrush brush)
+    private static SolidColorBrush Solid(Color color)
     {
+        var brush = new SolidColorBrush(color);
         brush.Freeze();
         return brush;
     }

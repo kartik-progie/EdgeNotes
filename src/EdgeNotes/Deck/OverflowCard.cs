@@ -44,7 +44,6 @@ public sealed class OverflowCard : Border
         Padding = new Thickness(8, 10, 8, 10);
         Effect = new DropShadowEffect { BlurRadius = 22, ShadowDepth = 4, Direction = 270, Opacity = 0.28 };
         RenderTransform = _slide;
-        Cursor = System.Windows.Input.Cursors.Hand;
 
         _header = new TextBlock
         {

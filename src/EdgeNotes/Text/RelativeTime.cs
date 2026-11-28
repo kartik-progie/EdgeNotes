@@ -16,7 +16,8 @@ public static class RelativeTime
         if (ago.TotalDays < 30) return $"{(int)(ago.TotalDays / 7)}w";
 
         DateTime local = utc.ToLocalTime();
-        string format = local.Year == DateTime.Now.Year ? "MMM d" : "MMM d, yyyy";
+        // "16 Nov" (and "16 Nov 2025" for other years), the way Peeky Notes writes dates.
+        string format = local.Year == DateTime.Now.Year ? "d MMM" : "d MMM yyyy";
         return local.ToString(format, CultureInfo.CurrentCulture);
     }
 }

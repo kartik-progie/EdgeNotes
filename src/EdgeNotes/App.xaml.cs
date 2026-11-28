@@ -53,6 +53,15 @@ public partial class App : Application
             Shutdown(Diagnostics.SelfTest.Run(e.Args[1]));
             return;
         }
+
+        // Developer demo for screen recordings without touching the mouse:
+        //   --demo <side left|right> <first tab> <second tab>
+        // Uses a throwaway notes folder; opens the deck, then switches cards, then quits.
+        if (e.Args.Length == 4 && e.Args[0] == "--demo")
+        {
+            RunDemo(e.Args[1], int.Parse(e.Args[2]), int.Parse(e.Args[3]));
+            return;
+        }
 #endif
 
         // Safety net: an unexpected error is written to error.log, your notes are saved,
@@ -176,6 +185,33 @@ public partial class App : Application
         // Save immediately if Windows is shutting down or you sign out.
         SessionEnding += (_, _) => SaveEverything();
     }
+
+#if DEBUG
+    private void RunDemo(string side, int first, int second)
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "EdgeNotes-demo");
+        if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        var store = new NoteStore(folder);
+        store.Load();   // the three welcome notes
+
+        var settings = new AppSettings { Side = side == "left" ? DeckSide.Left : DeckSide.Right };
+        Palette.ApplyTheme(Palette.WindowsUsesDarkMode());
+        var deck = new DeckWindow(settings);
+        deck.ShowNotes(store.Notes);
+        deck.Show();
+
+        // t=1.0s open deck + first card, t=2.5s switch to the second card, t=4.5s quit.
+        void At(int ms, Action action)
+        {
+            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) };
+            timer.Tick += (_, _) => { timer.Stop(); action(); };
+            timer.Start();
+        }
+        At(1000, () => deck.DebugOpen(first));
+        At(2500, () => deck.DebugOpen(second));
+        At(4500, () => Shutdown());
+    }
+#endif
 
     // ================================================================ notes
 

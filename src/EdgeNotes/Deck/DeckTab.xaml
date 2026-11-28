@@ -1,37 +1,51 @@
 <!--
-  One note's tab in the deck.
-  At rest it is a tiny pastel pill; when the deck expands it grows into a
-  paper tab with the title written vertically. All sizes are animated from
-  DeckTab.xaml.cs - the values here are just the "at rest" starting point.
+  One note in the deck.
+
+  At rest: a small pastel pill.  Deck open: a paper tab (deeper shade, rounded
+  stadium end, label written vertically).  Hovered: the tab is "pulled out" into
+  its peek card - the card slides out of the screen edge right where the tab is,
+  and this tab's slot grows to the card's height so the tabs below move down
+  (like an accordion, the way Peeky Notes does it).
+
+  CardHost is a Canvas on purpose: a Canvas never clips what's inside it, so the
+  full-size card is visible while its slot is still growing.
 -->
 <UserControl x:Class="EdgeNotes.Deck.DeckTab"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Focusable="False">
-    <Border x:Name="Paper"
-            CornerRadius="4"
-            ClipToBounds="True"
-            Padding="0,10">
-        <Border.Effect>
-            <!-- Soft shadow cast upward onto the tab above, like stacked paper.
-                 Invisible at rest (Opacity 0), faded in when the deck expands. -->
-            <DropShadowEffect x:Name="Shadow"
-                              Color="Black" Direction="90" ShadowDepth="1.5"
-                              BlurRadius="8" Opacity="0" />
-        </Border.Effect>
+    <Grid x:Name="Slot">
+        <Border x:Name="Paper"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Top"
+                CornerRadius="5"
+                ClipToBounds="True"
+                Padding="0,5">
+            <Border.Effect>
+                <!-- Very soft shadow so overlapping tabs read as separate paper. Off at rest. -->
+                <DropShadowEffect x:Name="Shadow"
+                                  Color="Black" Direction="90" ShadowDepth="1"
+                                  BlurRadius="6" Opacity="0" />
+            </Border.Effect>
 
-        <TextBlock x:Name="TitleText"
-                   HorizontalAlignment="Center"
-                   VerticalAlignment="Center"
-                   FontFamily="Segoe UI Variable Display, Segoe UI"
-                   FontSize="10.5"
-                   FontWeight="SemiBold"
-                   TextTrimming="CharacterEllipsis"
-                   Opacity="0">
-            <TextBlock.LayoutTransform>
-                <!-- -90 = reads bottom-to-top (left edge). Right edge uses +90. -->
-                <RotateTransform x:Name="TitleRotate" Angle="-90" />
-            </TextBlock.LayoutTransform>
-        </TextBlock>
-    </Border>
+            <TextBlock x:Name="TitleText"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       FontSize="10.5"
+                       FontWeight="SemiBold"
+                       TextTrimming="CharacterEllipsis"
+                       Opacity="0">
+                <TextBlock.LayoutTransform>
+                    <!-- -90 = reads bottom-to-top (left edge). Right edge uses +90. -->
+                    <RotateTransform x:Name="TitleRotate" Angle="-90" />
+                </TextBlock.LayoutTransform>
+            </TextBlock>
+        </Border>
+
+        <Canvas x:Name="CardHost"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Top"
+                Height="0"
+                Visibility="Collapsed" />
+    </Grid>
 </UserControl>

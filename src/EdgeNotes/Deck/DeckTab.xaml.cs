@@ -1,35 +1,39 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using EdgeNotes.Models;
+using EdgeNotes.Text;
 using EdgeNotes.Theme;
 
 namespace EdgeNotes.Deck;
 
 /// <summary>
-/// All deck sizes in one place (WPF units = 1/96 inch, they scale with Windows DPI).
-/// Tweak these to change the look of the deck.
+/// All deck sizes and timings in one place (WPF units = 1/96 inch, they scale with
+/// Windows DPI). Sizes are matched to Peeky Notes, measured from your recording.
 /// </summary>
 internal static class DeckMetrics
 {
-    // At rest: small pills, slightly away from the screen edge, with gaps.
-    public const double PillWidth = 7;
-    public const double PillHeight = 22;
+    // At rest: chunky pastel capsules (Peeky: 10 x 20), slightly away from the edge.
+    public const double PillWidth = 10;
+    public const double PillHeight = 20;
     public const double PillInset = 10;   // distance from the screen edge
     public const double PillGap = 8;      // space between pills
 
-    // Expanded: paper tabs touching the edge, overlapping like shingles.
+    // The faint capsule behind the pills at rest.
+    public const double RailWidth = 22;
+    public const double RailInset = 4;
+    public const double RailPadding = 6;  // above the first / below the last pill
+
+    // Deck open: paper tabs touching the edge with fully rounded (stadium) ends.
     public const double TabWidth = 30;
-    public const double TabHeight = 96;
-    public const double TabOverlap = 10;  // how much each tab covers the one above
-    public const double TabHoverWidth = 37; // a hovered tab slides out a bit further
-    public const double TabCorner = 9;
+    public const double TabHeight = 65;
+    public const double TabOverlap = 3;   // tabs barely overlap (Peeky: ~62 visible each)
+    public const double TabCorner = TabWidth / 2;
 
     // The "+N" chip under the tabs (more notes than fit). At rest it's a tiny grey pill.
-    public const double ChipRestWidth = 7;
+    public const double ChipRestWidth = 10;
     public const double ChipRestHeight = 10;
     public const double ChipRestGap = 8;
     public const double ChipWidth = 30;
@@ -39,32 +43,40 @@ internal static class DeckMetrics
     // Dragging a tab further than this (in either direction) starts a reorder instead of a click.
     public const double DragThreshold = 6;
 
-    // The round "+" button under the tabs.
-    public const double PlusSize = 30;
-    public const double PlusGap = 12;     // space between the last tab and "+"
+    // The round white "+" button under the tabs.
+    public const double PlusSize = 28;
+    public const double PlusGap = 18;     // space between the deck and "+"
 
-    // Animation timing.
-    public static readonly TimeSpan ExpandDuration = TimeSpan.FromMilliseconds(220);
+    // Animation timing (opening is quick, like Peeky; closing unchanged for now).
+    public static readonly TimeSpan ExpandDuration = TimeSpan.FromMilliseconds(150);
     public static readonly TimeSpan CollapseDuration = TimeSpan.FromMilliseconds(170);
-    public static readonly TimeSpan StaggerPerTab = TimeSpan.FromMilliseconds(18);
+    public static readonly TimeSpan StaggerPerTab = TimeSpan.FromMilliseconds(10);
+    public static readonly TimeSpan CardOpenDuration = TimeSpan.FromMilliseconds(160);
+    public static readonly TimeSpan CardCloseDuration = TimeSpan.FromMilliseconds(130);
 }
 
 /// <summary>
-/// One note's tab in the deck. Knows how to animate between "pill" and "tab".
+/// One note in the deck: pill at rest, tab when the deck is open, and - when
+/// hovered - its peek card pulled out of the screen edge in the tab's place.
 /// </summary>
 public partial class DeckTab : UserControl
 {
     private static readonly IEasingFunction Ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+    private static readonly IEasingFunction EaseIn = new CubicEase { EasingMode = EasingMode.EaseIn };
 
-    private int _index;   // position in the deck (0 = top)
+    private readonly SolidColorBrush _paperBrush = new();   // animatable: pill colour <-> tab shade
+    private PeekCard? _card;                                // created the first time it's needed
+    private int _index;                                     // position in the deck (0 = top)
     private DeckSide _side = DeckSide.Left;
     private bool _expanded;
 
-    /// <summary>Raised when the mouse moves onto this tab.</summary>
+    /// <summary>Raised when the mouse moves onto this tab (or pill).</summary>
     public event Action<DeckTab>? Hovered;
 
-
     public Note Note { get; }
+
+    /// <summary>True while this tab's peek card is out.</summary>
+    public bool IsOpen { get; private set; }
 
     /// <summary>Vertical shift used while dragging tabs to reorder them.</summary>
     public TranslateTransform Shift { get; } = new();
@@ -74,24 +86,19 @@ public partial class DeckTab : UserControl
         InitializeComponent();
         Note = note;
 
-        TitleText.Foreground = Palette.SoftInk;
+        Paper.Background = _paperBrush;
+        TitleText.Foreground = Palette.LabelInk;
         TitleText.FontFamily = AppFonts.Sans;
-        Refresh();
-
+        CardHost.Width = PeekCard.CardWidth;
         RenderTransform = Shift;
 
         // Start in the "at rest" state with no animation.
         Paper.Width = DeckMetrics.PillWidth;
         Paper.Height = DeckMetrics.PillHeight;
         Margin = TargetMargin(expanded: false);
+        Refresh();
 
-        Paper.MouseEnter += (_, _) =>
-        {
-            SetHover(true);
-            Hovered?.Invoke(this);
-        };
-        Paper.MouseLeave += (_, _) => SetHover(false);
-
+        Paper.MouseEnter += (_, _) => Hovered?.Invoke(this);
     }
 
     /// <summary>Position in the deck (0 = top). Changing it re-places the tab instantly.</summary>
@@ -106,25 +113,33 @@ public partial class DeckTab : UserControl
         }
     }
 
-    /// <summary>Re-reads the note's title and color (after a change).</summary>
+    /// <summary>Re-reads the note's title and colour (after a change).</summary>
     public void Refresh()
     {
-        Paper.Background = Palette.PaperBrush(Note.Color);
-        TitleText.Text = Note.DisplayTitle.ToUpperInvariant();
+        _paperBrush.BeginAnimation(SolidColorBrush.ColorProperty, null);
+        _paperBrush.Color = _expanded ? Palette.Deep(Note.Color) : Palette.Paper(Note.Color);
+        TitleText.Text = Tracking.Spaced(Note.DisplayTitle.ToUpperInvariant());
+        _card?.Render(Note);
     }
 
-    /// <summary>Mirrors the tab for the left or right screen edge.</summary>
+    /// <summary>Mirrors the tab (and its card) for the left or right screen edge.</summary>
     public void SetSide(DeckSide side)
     {
         _side = side;
-        HorizontalAlignment = side == DeckSide.Left ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        var align = side == DeckSide.Left ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        HorizontalAlignment = align;
+        Paper.HorizontalAlignment = align;
+        CardHost.HorizontalAlignment = align;
         TitleRotate.Angle = side == DeckSide.Left ? -90 : 90;
+        _card?.SetSide(side);
 
         // Skip the animation: jump straight to the correct place for this side.
         BeginAnimation(MarginProperty, null);
         Margin = TargetMargin(_expanded);
         Paper.CornerRadius = TargetCorner(_expanded);
     }
+
+    // ================================================================ pill <-> tab
 
     /// <summary>Grows into a tab (true) or shrinks back to a pill (false).</summary>
     public void Animate(bool expanded)
@@ -136,16 +151,74 @@ public partial class DeckTab : UserControl
                        + DeckMetrics.StaggerPerTab * _index;
 
         Paper.CornerRadius = TargetCorner(expanded);
-        Paper.Cursor = expanded ? Cursors.Hand : null;
 
         AnimateTo(Paper, WidthProperty, expanded ? DeckMetrics.TabWidth : DeckMetrics.PillWidth, duration);
         AnimateTo(Paper, HeightProperty, expanded ? DeckMetrics.TabHeight : DeckMetrics.PillHeight, duration);
         AnimateTo(TitleText, OpacityProperty, expanded ? 1 : 0, expanded ? duration : TimeSpan.FromMilliseconds(80));
-        AnimateTo(Shadow, DropShadowEffect.OpacityProperty, expanded ? 0.22 : 0, duration);
+        AnimateTo(Shadow, DropShadowEffect.OpacityProperty, expanded ? 0.12 : 0, duration);
+
+        // Pills are the bright paper colour; open tabs use the deeper shade.
+        var color = expanded ? Palette.Deep(Note.Color) : Palette.Paper(Note.Color);
+        _paperBrush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(color, duration));
 
         var margin = new ThicknessAnimation(TargetMargin(expanded), new Duration(duration)) { EasingFunction = Ease };
         BeginAnimation(MarginProperty, margin);
     }
+
+    // ================================================================ the peek card
+
+    /// <summary>
+    /// Pulls the peek card out of the screen edge in this tab's place. The slot grows
+    /// to the card's height at the same time, pushing the tabs below down.
+    /// </summary>
+    public void OpenCard()
+    {
+        if (_card is null)
+        {
+            _card = new PeekCard();
+            _card.SetSide(_side);
+            CardHost.Children.Add(_card);
+        }
+        if (IsOpen) return;
+        IsOpen = true;
+
+        _card.Render(Note);
+        Panel.SetZIndex(this, 50);   // the card lies on top of its neighbours
+        CardHost.Visibility = Visibility.Visible;
+
+        double from = Math.Max(CardHost.ActualHeight, Paper.ActualHeight);
+        CardHost.BeginAnimation(HeightProperty,
+            new DoubleAnimation(from, PeekCard.CardHeight, DeckMetrics.CardOpenDuration) { EasingFunction = Ease });
+        _card.SlideOut(DeckMetrics.CardOpenDuration);
+    }
+
+    /// <summary>Slides the card back into the edge; the slot shrinks back to a tab.</summary>
+    public void CloseCard(bool instant = false)
+    {
+        if (!IsOpen || _card is null) return;
+        IsOpen = false;
+
+        if (instant)
+        {
+            _card.HideNow();
+            CardHost.BeginAnimation(HeightProperty, null);
+            CardHost.Height = 0;
+            CardHost.Visibility = Visibility.Collapsed;
+            Panel.SetZIndex(this, 0);
+            return;
+        }
+
+        var shrink = new DoubleAnimation(0, DeckMetrics.CardCloseDuration) { EasingFunction = EaseIn };
+        CardHost.BeginAnimation(HeightProperty, shrink);
+        _card.SlideIn(DeckMetrics.CardCloseDuration, () =>
+        {
+            if (IsOpen) return;   // re-opened meanwhile
+            CardHost.Visibility = Visibility.Collapsed;
+            Panel.SetZIndex(this, 0);
+        });
+    }
+
+    // ================================================================ drag-to-reorder helpers
 
     /// <summary>Glides the tab up/down to make room while another tab is dragged.</summary>
     public void AnimateShift(double y) =>
@@ -159,13 +232,7 @@ public partial class DeckTab : UserControl
         Shift.Y = 0;
     }
 
-    /// <summary>While the deck is open, the tab under the mouse pokes out a little more.</summary>
-    private void SetHover(bool hovering)
-    {
-        if (!_expanded) return;
-        double width = hovering ? DeckMetrics.TabHoverWidth : DeckMetrics.TabWidth;
-        AnimateTo(Paper, WidthProperty, width, TimeSpan.FromMilliseconds(140));
-    }
+    // ================================================================ helpers
 
     private Thickness TargetMargin(bool expanded)
     {
@@ -182,7 +249,7 @@ public partial class DeckTab : UserControl
     {
         if (!expanded) return new CornerRadius(DeckMetrics.PillWidth / 2);
 
-        // Square on the screen-edge side, rounded on the side facing the screen.
+        // Square on the screen-edge side, fully rounded (stadium) on the side facing the screen.
         double r = DeckMetrics.TabCorner;
         return _side == DeckSide.Left
             ? new CornerRadius(0, r, r, 0)

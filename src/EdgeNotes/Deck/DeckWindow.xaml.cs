@@ -15,10 +15,11 @@ namespace EdgeNotes.Deck;
 
 /// <summary>
 /// The deck window on the screen edge. It positions itself, keeps one
-/// <see cref="DeckTab"/> per visible note, expands/collapses on hover, shows the
-/// peek card for the hovered tab, lets you drag tabs to reorder them, and shows a
-/// "+N" chip for notes that don't fit. When nothing is happening it does no work
-/// at all (timers only run briefly after the mouse moves).
+/// <see cref="DeckTab"/> per visible note, expands/collapses on hover, pulls the
+/// hovered tab's peek card out of the edge (Peeky-style: the card takes the tab's
+/// place and the tabs below move down), lets you drag tabs to reorder them, and
+/// shows a "+N" chip for notes that don't fit. When nothing is happening it does
+/// no work at all (timers only run briefly after the mouse moves).
 /// </summary>
 public partial class DeckWindow : Window
 {
@@ -29,12 +30,14 @@ public partial class DeckWindow : Window
     // Small delay before collapsing, so a mouse that slips off for a moment doesn't close the deck.
     private readonly DispatcherTimer _collapseTimer;
 
-    // Small delay before peeking, so sweeping the mouse across tabs doesn't flicker cards.
-    private readonly DispatcherTimer _peekTimer;
-    private DeckTab? _pendingPeek;
+    // Tiny delay when switching between cards, so sweeping across tabs doesn't flicker.
+    // (The first card after opening the deck comes out immediately.)
+    private readonly DispatcherTimer _switchTimer;
+    private DeckTab? _pendingTab;
     private bool _pendingChip;
 
     private bool _expanded;
+    private DeckTab? _openTab;   // the tab whose card is out
 
     // Drag-to-reorder state.
     private DeckTab? _pressedTab;
@@ -55,7 +58,7 @@ public partial class DeckWindow : Window
     /// <summary>Raised when the "+" button is clicked.</summary>
     public event Action? NewNoteRequested;
 
-    /// <summary>Raised when a tab or the peek card is clicked (open that note).</summary>
+    /// <summary>Raised when a tab or its card is clicked (open that note).</summary>
     public event Action<Note>? NoteClicked;
 
     /// <summary>Raised after tabs are dragged into a new order: all deck note ids, top to bottom.</summary>
@@ -80,8 +83,8 @@ public partial class DeckWindow : Window
         _collapseTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         _collapseTimer.Tick += (_, _) => CollapseIfMouseGone();
 
-        _peekTimer = new DispatcherTimer();
-        _peekTimer.Tick += (_, _) => ShowPending();
+        _switchTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+        _switchTimer.Tick += (_, _) => ShowPending();
 
         _keyboardHoldTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
         _keyboardHoldTimer.Tick += (_, _) =>
@@ -110,7 +113,7 @@ public partial class DeckWindow : Window
         PositionOnScreen();
     }
 
-    /// <summary>Colors that differ between light and dark theme.</summary>
+    /// <summary>Colours for the "+" button (white with a dark cross, like Peeky, in both themes).</summary>
     public void ApplyTheme()
     {
         PlusButton.Background = Palette.PlusBackground;
@@ -149,13 +152,16 @@ public partial class DeckWindow : Window
 
             tab!.Index = i;
             tab.ResetShift();
-            tab.Refresh();
+            tab.Refresh();   // also refreshes its card if it's out
             _tabs.Add(tab);
             TabStack.Children.Add(tab);
 
             // A note added while the deck is open grows straight into a tab.
             if (isNew && _expanded) tab.Animate(true);
         }
+
+        // The open card's note was removed / completed: forget it.
+        if (_openTab is not null && !_tabs.Contains(_openTab)) _openTab = null;
 
         // "+N" chip and the empty-deck placeholder.
         OverflowChip.Visibility = _hidden.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -167,20 +173,13 @@ public partial class DeckWindow : Window
             else ShowOverflow();
         }
         ApplyVerticalOffset();   // the deck's height may have changed
-
-        // If the peeked note is gone, put the card away; otherwise refresh it.
-        if (Card.Note is { } peeked)
-        {
-            if (visible.Any(n => n.Id == peeked.Id)) Card.Render(peeked);
-            else Card.Hide();
-        }
     }
 
-    /// <summary>Opens the peek card for a note, if the deck is open and the note has a tab.</summary>
+    /// <summary>Pulls out a note's card, if the deck is open and the note has a tab.</summary>
     public void PeekNote(Guid noteId)
     {
         var tab = _tabs.FirstOrDefault(t => t.Note.Id == noteId);
-        if (tab is not null && _expanded) ShowPeek(tab);
+        if (tab is not null && _expanded) OpenCard(tab);
     }
 
     // ================================================================ edge / position
@@ -194,22 +193,25 @@ public partial class DeckWindow : Window
         DeckArea.HorizontalAlignment = align;
         DeckArea.Padding = left ? new Thickness(0, 16, 12, 16) : new Thickness(12, 16, 0, 16);
         Rail.HorizontalAlignment = align;
-        Rail.Margin = left ? new Thickness(5, -7, 0, -7) : new Thickness(0, -7, 5, -7);
+        Rail.Width = DeckMetrics.RailWidth;
+        Rail.CornerRadius = new CornerRadius(DeckMetrics.RailWidth / 2);
+        double pad = DeckMetrics.RailPadding;
+        Rail.Margin = left ? new Thickness(DeckMetrics.RailInset, -pad, 0, -pad) : new Thickness(0, -pad, DeckMetrics.RailInset, -pad);
         Column.HorizontalAlignment = align;
         TabStack.HorizontalAlignment = align;
         OverflowChip.HorizontalAlignment = align;
         EmptyPill.HorizontalAlignment = align;
         EmptyPill.Margin = left ? new Thickness(DeckMetrics.PillInset, 0, 0, 0) : new Thickness(0, 0, DeckMetrics.PillInset, 0);
         PlusButton.HorizontalAlignment = align;
-        PlusButton.Margin = left ? new Thickness(3, 0, 0, -42) : new Thickness(0, 0, 3, -42);
+        double plusDrop = DeckMetrics.PlusGap + DeckMetrics.PlusSize;
+        PlusButton.Margin = left ? new Thickness(1, 0, 0, -plusDrop) : new Thickness(0, 0, 1, -plusDrop);
 
         OverflowChip.BeginAnimation(MarginProperty, null);
         OverflowChip.Margin = ChipMargin(_expanded);
         OverflowChip.CornerRadius = ChipCorner(_expanded);
 
+        CloseOpenCard(instant: true);
         foreach (var tab in _tabs) tab.SetSide(_settings.Side);
-        Card.Hide();
-        Card.SetSide(_settings.Side);
         Overflow.Hide();
         Overflow.SetSide(_settings.Side);
 
@@ -272,13 +274,32 @@ public partial class DeckWindow : Window
         return Math.Clamp(offset, -room, room);
     }
 
-    /// <summary>Height of the hover area when fully open, including the "+" button below it.</summary>
+    /// <summary>Height of the hover area when fully open with a card out, including "+" below it.</summary>
     private double ExpandedAreaHeight()
     {
-        double step = DeckMetrics.TabHeight - DeckMetrics.TabOverlap;
-        double column = _tabs.Count == 0 ? EmptyPill.Height : DeckMetrics.TabHeight + (_tabs.Count - 1) * step;
+        double column = ExpandedLayout(withCard: true).StackHeight;
+        if (_tabs.Count == 0) column = EmptyPill.Height;
         if (_hidden.Count > 0) column += DeckMetrics.ChipGap + DeckMetrics.ChipHeight;
-        return column + DeckArea.Padding.Top + DeckArea.Padding.Bottom + 42;
+        return column + DeckArea.Padding.Top + DeckArea.Padding.Bottom + DeckMetrics.PlusGap + DeckMetrics.PlusSize;
+    }
+
+    /// <summary>
+    /// Where the tab stack sits once fully expanded (computed, so it's right even while
+    /// tabs are still growing). Returns its top edge and height in window units.
+    /// </summary>
+    private (double StackTop, double StackHeight) ExpandedLayout(bool withCard)
+    {
+        double step = DeckMetrics.TabHeight - DeckMetrics.TabOverlap;
+        double stackHeight = _tabs.Count == 0 ? 0 : DeckMetrics.TabHeight + (_tabs.Count - 1) * step;
+        if (withCard && _tabs.Count > 0) stackHeight += PeekCard.CardHeight - DeckMetrics.TabHeight;
+
+        double columnHeight = stackHeight;
+        if (_hidden.Count > 0) columnHeight += DeckMetrics.ChipGap + DeckMetrics.ChipHeight;
+        if (_tabs.Count == 0) columnHeight += EmptyPill.Height;
+
+        double areaHeight = columnHeight + DeckArea.Padding.Top + DeckArea.Padding.Bottom;
+        double stackTop = (Root.ActualHeight - areaHeight) / 2 + DeckArea.Padding.Top + _deckShift.Y;
+        return (stackTop, stackHeight);
     }
 
     // ================================================================ lists opened from the keyboard
@@ -292,8 +313,8 @@ public partial class DeckWindow : Window
     {
         if (!IsVisible) Show();
         SetExpanded(true);
-        _peekTimer.Stop();
-        Card.Hide();
+        _switchTimer.Stop();
+        CloseOpenCard();
 
         double center = Root.ActualHeight / 2 + _deckShift.Y;
         Overflow.Show(title, notes, center, Root.ActualHeight, timeOf, note =>
@@ -308,8 +329,8 @@ public partial class DeckWindow : Window
 
     // ================================================================ hover logic
 
-    // The "hover zone" is the deck area plus the cards. Entering any of them keeps
-    // the deck open; leaving all of them (for 300ms) closes it.
+    // The "hover zone" is the deck area (tabs + the card that's out) plus the note list.
+    // Entering any of them keeps the deck open; leaving all of them (for 300ms) closes it.
     private void Zone_MouseEnter(object sender, MouseEventArgs e)
     {
         _collapseTimer.Stop();
@@ -325,47 +346,49 @@ public partial class DeckWindow : Window
     private void CollapseIfMouseGone()
     {
         _collapseTimer.Stop();
-        if (_dragging || _movingDeck || DeckArea.IsMouseOver || Card.IsMouseOver || Overflow.IsMouseOver) return;
+        if (_dragging || _movingDeck || DeckArea.IsMouseOver || Overflow.IsMouseOver) return;
         if (_keyboardHoldTimer.IsEnabled) return;   // opened from the keyboard: wait for its timer
         _keyboardHoldTimer.Stop();
 
-        _peekTimer.Stop();
-        Card.Hide();
+        _switchTimer.Stop();
+        CloseOpenCard();
         Overflow.Hide();
         SetExpanded(false);
     }
 
     private void OnTabHovered(DeckTab tab)
     {
-        if (_dragging) return;
-        _pendingPeek = tab;
+        if (_dragging || _movingDeck) return;
+        _pendingTab = tab;
         _pendingChip = false;
-        RestartPeekTimer();
+        _switchTimer.Stop();
+
+        if (_openTab is null)
+        {
+            // Opening the deck (or the first card): right away, together with the tabs.
+            Dispatcher.BeginInvoke(ShowPending, DispatcherPriority.Input);
+        }
+        else
+        {
+            _switchTimer.Start();
+        }
     }
 
     private void Chip_MouseEnter(object sender, MouseEventArgs e)
     {
         if (_dragging) return;
-        _pendingPeek = null;
+        _pendingTab = null;
         _pendingChip = true;
-        RestartPeekTimer();
+        _switchTimer.Stop();
+        _switchTimer.Start();
     }
 
     private void Chip_Click(object sender, MouseButtonEventArgs e) => ShowOverflow();
 
-    private void RestartPeekTimer()
-    {
-        // First peek waits a little longer; switching between items is quicker.
-        bool anyShown = Card.IsShown || Overflow.IsShown;
-        _peekTimer.Interval = TimeSpan.FromMilliseconds(anyShown ? 50 : 110);
-        _peekTimer.Stop();
-        _peekTimer.Start();
-    }
-
     private void ShowPending()
     {
-        _peekTimer.Stop();
-        if (_dragging || !_expanded) return;
+        _switchTimer.Stop();
+        if (_dragging || _movingDeck || !_expanded) return;
 
         if (_pendingChip)
         {
@@ -374,15 +397,26 @@ public partial class DeckWindow : Window
             return;
         }
 
-        var tab = _pendingPeek;
-        _pendingPeek = null;
-        if (tab is not null && tab.IsMouseOver) ShowPeek(tab);   // only if the mouse is still there
+        var tab = _pendingTab;
+        _pendingTab = null;
+        if (tab is not null && tab.IsMouseOver) OpenCard(tab);   // only if the mouse is still there
     }
 
-    private void ShowPeek(DeckTab tab)
+    /// <summary>Pulls out this tab's card; the previously open card slides back into the edge.</summary>
+    private void OpenCard(DeckTab tab)
     {
         Overflow.Hide();
-        Card.Show(tab.Note, PeekTop(tab.Index));
+        if (_openTab == tab && tab.IsOpen) return;
+
+        _openTab?.CloseCard();
+        tab.OpenCard();
+        _openTab = tab;
+    }
+
+    private void CloseOpenCard(bool instant = false)
+    {
+        _openTab?.CloseCard(instant);
+        _openTab = null;
     }
 
     private const string MoreNotesTitle = "More notes";
@@ -390,44 +424,14 @@ public partial class DeckWindow : Window
     private void ShowOverflow()
     {
         if (_hidden.Count == 0) return;
-        Card.Hide();
-        var (stackTop, stackHeight) = ExpandedLayout();
+        CloseOpenCard();
+        var (stackTop, stackHeight) = ExpandedLayout(withCard: false);
         double chipCenter = stackTop + stackHeight + DeckMetrics.ChipGap + DeckMetrics.ChipHeight / 2;
         Overflow.Show(MoreNotesTitle, _hidden, chipCenter, Root.ActualHeight, n => n.EditedUtc, note =>
         {
             Overflow.Hide();
             OverflowNoteClicked?.Invoke(note);
         }, "Open (moves it to the top of the deck)");
-    }
-
-    /// <summary>
-    /// Where the tab stack sits once fully expanded (computed, so it's right even while
-    /// the tabs are still growing). Returns its top edge and height in window units.
-    /// </summary>
-    private (double StackTop, double StackHeight) ExpandedLayout()
-    {
-        double step = DeckMetrics.TabHeight - DeckMetrics.TabOverlap;
-        double stackHeight = _tabs.Count == 0 ? 0 : DeckMetrics.TabHeight + (_tabs.Count - 1) * step;
-
-        double columnHeight = stackHeight;
-        if (_hidden.Count > 0) columnHeight += DeckMetrics.ChipGap + DeckMetrics.ChipHeight;
-        if (_tabs.Count == 0) columnHeight += EmptyPill.Height;
-
-        double areaHeight = columnHeight + DeckArea.Padding.Top + DeckArea.Padding.Bottom;
-        double stackTop = (Root.ActualHeight - areaHeight) / 2 + DeckArea.Padding.Top + _deckShift.Y;
-        return (stackTop, stackHeight);
-    }
-
-    /// <summary>Top edge for the peek card so it's centred on a tab, kept on screen.</summary>
-    private double PeekTop(int index)
-    {
-        var (stackTop, _) = ExpandedLayout();
-        double step = DeckMetrics.TabHeight - DeckMetrics.TabOverlap;
-        double tabCenter = stackTop + index * step + DeckMetrics.TabHeight / 2;
-        double top = tabCenter - PeekCard.CardHeight / 2;
-
-        top = Math.Min(top, Root.ActualHeight - PeekCard.CardHeight - 8);
-        return Math.Max(8, top);
     }
 
     private void SetExpanded(bool expand)
@@ -438,21 +442,21 @@ public partial class DeckWindow : Window
         foreach (var tab in _tabs) tab.Animate(expand);
         AnimateChip(expand);
 
-        // The dark strip fades away as the paper tabs appear, and comes back at rest.
+        // The faint capsule fades away as the paper tabs appear, and comes back at rest.
         Rail.BeginAnimation(OpacityProperty,
-            new DoubleAnimation(expand ? 0 : 1, TimeSpan.FromMilliseconds(expand ? 120 : 220)));
+            new DoubleAnimation(expand ? 0 : 1, TimeSpan.FromMilliseconds(expand ? 100 : 220)));
 
         // "+" fades in with the tabs and is only clickable while visible.
         PlusButton.IsHitTestVisible = expand;
         PlusButton.BeginAnimation(OpacityProperty,
-            new DoubleAnimation(expand ? 1 : 0, TimeSpan.FromMilliseconds(expand ? 220 : 120)));
+            new DoubleAnimation(expand ? 1 : 0, TimeSpan.FromMilliseconds(expand ? 160 : 120)));
     }
 
     // ================================================================ "+N" chip
 
     private void AnimateChip(bool expanded)
     {
-        var duration = TimeSpan.FromMilliseconds(expanded ? 240 : 170);
+        var duration = expanded ? DeckMetrics.ExpandDuration : DeckMetrics.CollapseDuration;
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
 
         OverflowChip.CornerRadius = ChipCorner(expanded);
@@ -463,7 +467,7 @@ public partial class DeckWindow : Window
         OverflowChip.BeginAnimation(MarginProperty,
             new ThicknessAnimation(ChipMargin(expanded), duration) { EasingFunction = ease });
         ChipText.BeginAnimation(OpacityProperty,
-            new DoubleAnimation(expanded ? 1 : 0, TimeSpan.FromMilliseconds(expanded ? 240 : 80)));
+            new DoubleAnimation(expanded ? 1 : 0, TimeSpan.FromMilliseconds(expanded ? 160 : 80)));
     }
 
     private Thickness ChipMargin(bool expanded)
@@ -476,10 +480,10 @@ public partial class DeckWindow : Window
     private CornerRadius ChipCorner(bool expanded)
     {
         if (!expanded) return new CornerRadius(DeckMetrics.ChipRestWidth / 2);
-        return _settings.Side == DeckSide.Left ? new CornerRadius(0, 8, 8, 0) : new CornerRadius(8, 0, 0, 8);
+        return _settings.Side == DeckSide.Left ? new CornerRadius(0, 11, 11, 0) : new CornerRadius(11, 0, 0, 11);
     }
 
-    // ================================================================ click / drag tabs
+    // ================================================================ click / drag tabs (and their cards)
 
     private void TabStack_MouseDown(object sender, MouseButtonEventArgs e)
     {
@@ -494,8 +498,8 @@ public partial class DeckWindow : Window
         _moveStartOffset = _deckShift.Y;
         if (_movingDeck)
         {
-            _peekTimer.Stop();
-            Card.Hide();
+            _switchTimer.Stop();
+            CloseOpenCard(instant: true);
             Overflow.Hide();
         }
 
@@ -567,8 +571,8 @@ public partial class DeckWindow : Window
     private void StartDrag()
     {
         _dragging = true;
-        _peekTimer.Stop();
-        Card.Hide();
+        _switchTimer.Stop();
+        CloseOpenCard(instant: true);   // drag the plain tab, not the card
         Overflow.Hide();
 
         _dragFrom = _dragTo = _pressedTab!.Index;
@@ -629,16 +633,11 @@ public partial class DeckWindow : Window
 
     // ================================================================ open notes
 
-    private void Card_Click(object sender, MouseButtonEventArgs e)
-    {
-        if (Card.Note is { } note) OpenNote(note);
-    }
-
     private void OpenNote(Note note)
     {
-        // Tuck the card away so it doesn't sit on top of the editor.
-        _peekTimer.Stop();
-        Card.Hide();
+        // Tuck the card away so it doesn't sit beside the editor.
+        _switchTimer.Stop();
+        CloseOpenCard();
         NoteClicked?.Invoke(note);
     }
 
@@ -656,6 +655,15 @@ public partial class DeckWindow : Window
 
         NewNoteRequested?.Invoke();
     }
+
+#if DEBUG
+    /// <summary>Developer demo (no mouse needed): open the deck and pull out a tab's card.</summary>
+    public void DebugOpen(int index)
+    {
+        SetExpanded(true);
+        if (index >= 0 && index < _tabs.Count) OpenCard(_tabs[index]);
+    }
+#endif
 
     // ================================================================ screen changes
 
