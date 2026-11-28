@@ -1,16 +1,16 @@
 <!--
   The deck: a borderless, transparent, always-on-top window glued to one screen
   edge. Fully transparent pixels let clicks pass through to the apps behind it,
-  so only the pills/tabs themselves are "solid".
+  so only the pills/tabs/card themselves are "solid".
 
-  The window is wide (480) on purpose: Phase 2 slides the peek card out into
-  that empty transparent space.
+  The window is 500 wide so the peek card (plus its shadow) has room to slide out.
 -->
 <Window x:Class="EdgeNotes.Deck.DeckWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:EdgeNotes.Deck"
         Title="EdgeNotes Deck"
-        Width="480"
+        Width="500"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -20,7 +20,18 @@
         ShowActivated="False"
         Focusable="False"
         UseLayoutRounding="True">
-    <Grid>
+    <Grid x:Name="Root">
+        <!--
+          The peek card. It's declared FIRST so it is drawn UNDER the tabs:
+          it looks like the paper slides out from behind the stack, and the
+          tabs stay visible so you can sweep up/down to switch notes.
+        -->
+        <local:PeekCard x:Name="Card"
+                        VerticalAlignment="Top"
+                        HorizontalAlignment="Left"
+                        MouseEnter="Zone_MouseEnter"
+                        MouseLeave="Zone_MouseLeave" />
+
         <!--
           Hover zone around the pills. Its background is black at alpha 1/255:
           invisible to you, but not "fully transparent", so Windows still sends
@@ -31,8 +42,8 @@
                 VerticalAlignment="Center"
                 Background="#01000000"
                 Padding="0,16,12,16"
-                MouseEnter="DeckArea_MouseEnter"
-                MouseLeave="DeckArea_MouseLeave">
+                MouseEnter="Zone_MouseEnter"
+                MouseLeave="Zone_MouseLeave">
             <Grid>
                 <!-- Faint dark strip behind the pills at rest. Fades out when expanded. -->
                 <Border x:Name="Rail"
@@ -43,6 +54,33 @@
 
                 <!-- The tabs, top to bottom. Later tabs draw on top (shingled). -->
                 <StackPanel x:Name="TabStack" HorizontalAlignment="Left" />
+
+                <!--
+                  Round "+" button just below the tabs. The negative bottom margin
+                  places it under the stack without changing the deck's size, so the
+                  deck doesn't jump when the button fades in. Hidden at rest.
+                -->
+                <Border x:Name="PlusButton"
+                        Width="30" Height="30" CornerRadius="15"
+                        Background="#F6F4EF"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Bottom"
+                        Margin="3,0,0,-42"
+                        Opacity="0"
+                        IsHitTestVisible="False"
+                        Cursor="Hand"
+                        MouseLeftButtonUp="PlusButton_Click">
+                    <Border.RenderTransform>
+                        <ScaleTransform x:Name="PlusScale" CenterX="15" CenterY="15" />
+                    </Border.RenderTransform>
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="8" ShadowDepth="1" Direction="270" Opacity="0.3" />
+                    </Border.Effect>
+                    <Path Data="M0,6 H12 M6,0 V12"
+                          Stroke="#4A463F" StrokeThickness="1.7"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
             </Grid>
         </Border>
     </Grid>

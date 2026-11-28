@@ -18,8 +18,10 @@ internal sealed class TrayIcon : IDisposable
     private readonly WinForms.ToolStripMenuItem _sideItem;
     private readonly WinForms.ToolStripMenuItem _deckItem;
 
+    public event Action? NewNoteRequested;
     public event Action? ToggleSideRequested;
     public event Action? ToggleDeckRequested;
+    public event Action? OpenFolderRequested;
     public event Action? QuitRequested;
 
     public TrayIcon()
@@ -28,8 +30,11 @@ internal sealed class TrayIcon : IDisposable
         _deckItem = new WinForms.ToolStripMenuItem("Hide deck", null, (_, _) => ToggleDeckRequested?.Invoke());
 
         var menu = new WinForms.ContextMenuStrip();
+        menu.Items.Add(new WinForms.ToolStripMenuItem("New note", null, (_, _) => NewNoteRequested?.Invoke()));
+        menu.Items.Add(new WinForms.ToolStripSeparator());
         menu.Items.Add(_sideItem);
         menu.Items.Add(_deckItem);
+        menu.Items.Add(new WinForms.ToolStripMenuItem("Open notes folder", null, (_, _) => OpenFolderRequested?.Invoke()));
         menu.Items.Add(new WinForms.ToolStripSeparator());
         menu.Items.Add(new WinForms.ToolStripMenuItem("Quit EdgeNotes", null, (_, _) => QuitRequested?.Invoke()));
 
@@ -55,6 +60,10 @@ internal sealed class TrayIcon : IDisposable
         _sideItem.Text = side == DeckSide.Left ? "Move deck to right edge" : "Move deck to left edge";
         _deckItem.Text = deckVisible ? "Hide deck" : "Show deck";
     }
+
+    /// <summary>Shows a small Windows notification from the tray icon (used for problems).</summary>
+    public void ShowWarning(string message) =>
+        _icon.ShowBalloonTip(6000, "EdgeNotes", message, WinForms.ToolTipIcon.Warning);
 
     /// <summary>
     /// Draws the tray icon in code: three pastel pills side by side,

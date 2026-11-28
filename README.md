@@ -26,7 +26,7 @@ src/EdgeNotes/
 ## Progress
 
 - [x] Phase 1 - tray icon + deck on the edge, always on top, no taskbar/Alt+Tab
-- [ ] Phase 2 - peek animation, "+" button, JSON save/load
+- [x] Phase 2 - peek animation, "+" button, JSON save/load
 - [ ] Phase 3 - editor card
 - [ ] Phase 4 - mark complete/restore, undo delete, reorder, overflow chip
 - [ ] Phase 5 - hotkeys, fullscreen hiding, start with Windows, multi-monitor, themes

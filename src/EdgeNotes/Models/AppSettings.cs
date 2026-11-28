@@ -1,4 +1,4 @@
-﻿namespace EdgeNotes.Models;
+namespace EdgeNotes.Models;
 
 /// <summary>Which screen edge the deck sits on.</summary>
 public enum DeckSide

@@ -30,9 +30,24 @@ public static class Palette
     /// <summary>Dark translucent strip behind the pills when the deck is at rest.</summary>
     public static readonly SolidColorBrush Rail = Freeze(new SolidColorBrush(Color.FromArgb(0x66, 0x18, 0x18, 0x1C)));
 
+    /// <summary>Main dark ink for note text.</summary>
+    public static readonly SolidColorBrush Ink = Freeze(new SolidColorBrush(Color.FromRgb(0x2E, 0x2A, 0x24)));
+
+    /// <summary>Text color for links inside notes.</summary>
+    public static readonly SolidColorBrush LinkInk = Freeze(new SolidColorBrush(Color.FromRgb(0x2F, 0x5B, 0x9A)));
+
+    private static readonly Dictionary<NoteColor, SolidColorBrush> StripBrushes =
+        PaperColors.ToDictionary(kv => kv.Key, kv => Freeze(new SolidColorBrush(Darken(kv.Value, 0.93))));
+
     public static Color Paper(NoteColor color) => PaperColors[color];
 
     public static SolidColorBrush PaperBrush(NoteColor color) => PaperBrushes[color];
+
+    /// <summary>A slightly darker shade of the paper, for the title strip on the peek card.</summary>
+    public static SolidColorBrush StripBrush(NoteColor color) => StripBrushes[color];
+
+    private static Color Darken(Color c, double factor) =>
+        Color.FromRgb((byte)(c.R * factor), (byte)(c.G * factor), (byte)(c.B * factor));
 
     private static SolidColorBrush Freeze(SolidColorBrush brush)
     {
