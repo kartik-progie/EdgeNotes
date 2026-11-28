@@ -55,6 +55,16 @@ public partial class App : Application
         }
 #endif
 
+        // Safety net: an unexpected error is written to error.log, your notes are saved,
+        // and EdgeNotes keeps running instead of vanishing.
+        DispatcherUnhandledException += (_, args) =>
+        {
+            args.Handled = true;
+            ReportCrash(args.Exception);
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+            ReportCrash(args.ExceptionObject as Exception);
+
         // Only one copy of EdgeNotes at a time. A second launch just exits quietly.
         _singleInstance = new Mutex(initiallyOwned: true, @"Local\EdgeNotes.SingleInstance", out _ownsMutex);
         if (!_ownsMutex)
@@ -136,6 +146,10 @@ public partial class App : Application
         };
         _tray.OpenFolderRequested += OpenNotesFolder;
         _tray.EditSettingsRequested += EditSettingsFile;
+        _tray.ExportRequested += ExportNotes;
+        _tray.ImportRequested += ImportNotes;
+        _tray.GetBackups = () => _store.ListBackups();
+        _tray.RestoreBackupRequested += RestoreBackup;
         _tray.QuitRequested += Quit;
 
         _store.SaveFailed += message => _tray.ShowWarning(message);
@@ -443,6 +457,139 @@ public partial class App : Application
             _newNoteShortcut,
             _allNotesShortcut,
             _completedShortcut));
+
+    // ================================================================ backup & export
+
+    /// <summary>Tray > Backup & export > Export notes: all notes (incl. completed) to JSON or Markdown.</summary>
+    private void ExportNotes()
+    {
+        if (_store is null) return;
+        SaveEverything();
+
+        var dialog = new SaveFileDialog
+        {
+            Title = "Export EdgeNotes",
+            FileName = $"EdgeNotes {DateTime.Now:yyyy-MM-dd}",
+            Filter = "EdgeNotes backup (*.json)|*.json|Markdown (*.md)|*.md",
+            AddExtension = true,
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        try
+        {
+            if (Path.GetExtension(dialog.FileName).Equals(".md", StringComparison.OrdinalIgnoreCase))
+                ImportExport.ExportMarkdown(dialog.FileName, _store.Notes);
+            else
+                ImportExport.ExportJson(dialog.FileName, _store.Notes);
+            _tray?.ShowInfo($"Exported {_store.Notes.Count} notes to {Path.GetFileName(dialog.FileName)}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _tray?.ShowWarning($"Couldn't export: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Tray > Backup & export > Import notes: adds notes from an EdgeNotes .json export or any
+    /// .md / .txt file. Nothing is replaced, and a 10-second Undo removes them again.
+    /// </summary>
+    private void ImportNotes()
+    {
+        if (_store is null || _deck is null) return;
+
+        var dialog = new OpenFileDialog
+        {
+            Title = "Import notes",
+            Filter = "Notes (*.json, *.md, *.txt)|*.json;*.md;*.markdown;*.txt|All files (*.*)|*.*",
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        List<Note> added;
+        try
+        {
+            added = _store.AddImported(ImportExport.Import(dialog.FileName));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException)
+        {
+            _tray?.ShowWarning($"Couldn't import: {ex.Message}");
+            return;
+        }
+
+        if (added.Count == 0)
+        {
+            _tray?.ShowInfo("Nothing new to import - those notes are already here.");
+            return;
+        }
+
+        _deck.ShowNotes(_store.Notes);
+        _toast?.Present($"Imported {added.Count} note{(added.Count == 1 ? "" : "s")}", () =>
+        {
+            foreach (var note in added) _store.Remove(note);
+            _deck.ShowNotes(_store.Notes);
+        }, _settings.Side);
+    }
+
+    /// <summary>
+    /// Tray > Backup & export > Restore a backup: swaps in that backup. Your current notes
+    /// are backed up first, and a 10-second Undo swaps straight back.
+    /// </summary>
+    private void RestoreBackup(BackupInfo backup)
+    {
+        if (_store is null || _deck is null) return;
+
+        if (!NoteStore.TryRead(backup.Path, out var notes))
+        {
+            _tray?.ShowWarning("That backup couldn't be read.");
+            return;
+        }
+
+        // Editors hold the current notes; close them (they save) before swapping.
+        foreach (var editor in _editors.Values.ToList()) editor.Close();
+        _store.SaveNow();
+        _store.BackupNow();
+
+        var previous = _store.ReplaceAll(notes);
+        _deck.ShowNotes(_store.Notes);
+        _toast?.Present($"Restored backup from {backup.SavedLocal:d MMM, HH:mm}", () =>
+        {
+            foreach (var editor in _editors.Values.ToList()) editor.Close();
+            _store.ReplaceAll(previous);
+            _deck.ShowNotes(_store.Notes);
+        }, _settings.Side);
+    }
+
+    // ================================================================ errors
+
+    private DateTime _lastCrashNotice = DateTime.MinValue;
+
+    /// <summary>Logs an unexpected error, saves notes, and tells you (at most once a minute).</summary>
+    private void ReportCrash(Exception? ex)
+    {
+        try
+        {
+            string folder = _store?.Folder ?? Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "EdgeNotes");
+            Directory.CreateDirectory(folder);
+            string log = Path.Combine(folder, "error.log");
+
+            // Keep the log small: start over once it passes ~200 KB.
+            if (File.Exists(log) && new FileInfo(log).Length > 200_000) File.Delete(log);
+            File.AppendAllText(log, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] EdgeNotes 1.0{Environment.NewLine}{ex}{Environment.NewLine}{Environment.NewLine}");
+        }
+        catch (Exception logError) when (logError is IOException or UnauthorizedAccessException)
+        {
+            // Nowhere to write: carry on.
+        }
+
+        try { SaveEverything(); }
+        catch (Exception saveError) when (saveError is IOException or UnauthorizedAccessException or InvalidOperationException) { }
+
+        if (DateTime.UtcNow - _lastCrashNotice > TimeSpan.FromMinutes(1))
+        {
+            _lastCrashNotice = DateTime.UtcNow;
+            _tray?.ShowWarning("Something went wrong, but your notes are saved. Details are in error.log in the notes folder.");
+        }
+    }
 
     // ================================================================ quitting
 

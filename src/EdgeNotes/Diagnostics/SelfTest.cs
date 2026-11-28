@@ -100,6 +100,13 @@ internal static class SelfTest
             report.AppendLine($"{(ok ? "PASS" : "FAIL")}  settings: {name}{(ok ? "" : "  -> " + detail)}");
         }
 
+        // ---- Phase 6: backups, import/export
+        foreach (var (name, ok, detail) in BackupAndExportChecks())
+        {
+            if (!ok) failures++;
+            report.AppendLine($"{(ok ? "PASS" : "FAIL")}  backup/export: {name}{(ok ? "" : "  -> " + detail)}");
+        }
+
         report.AppendLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");
         File.WriteAllText(resultFile, report.ToString());
         return failures == 0 ? 0 : 1;
@@ -243,6 +250,84 @@ internal static class SelfTest
         catch (Exception ex)
         {
             results.Add(("settings", false, ex.Message));
+        }
+        finally
+        {
+            try { Directory.Delete(folder, recursive: true); } catch (IOException) { }
+        }
+        return results;
+    }
+
+    private static List<(string Name, bool Ok, string Detail)> BackupAndExportChecks()
+    {
+        var results = new List<(string, bool, string)>();
+        string folder = Path.Combine(Path.GetTempPath(), "EdgeNotes-selftest-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new Services.NoteStore(folder);
+            store.Load();
+
+            // Backups: never more than 5 kept.
+            for (int i = 0; i < 8; i++)
+            {
+                store.BackupNow();
+                System.Threading.Thread.Sleep(1100);   // backup names are per second
+            }
+            var backups = store.ListBackups();
+            results.Add(("only the newest 5 backups kept", backups.Count == Services.NoteStore.BackupsToKeep &&
+                         backups.All(b => b.NoteCount == 3), $"{backups.Count} backups"));
+
+            // Tricky notes for export round trips.
+            var notes = new List<Models.Note>
+            {
+                new() { Title = "Shopping", Color = Models.NoteColor.Green, Body = "- [ ] milk\n- [x] eggs" },
+                new() { Title = "", Color = Models.NoteColor.Blue, Body = "untitled text\n# not a heading\n---\nafter rule" },
+                new() { Title = "Done thing", Color = Models.NoteColor.Grey, Body = "**bold** end", IsArchived = true, CompletedUtc = DateTime.UtcNow },
+            };
+
+            // Markdown: export then import keeps titles, text, colors, completed.
+            string md = Path.Combine(folder, "export.md");
+            Services.ImportExport.ExportMarkdown(md, notes);
+            var fromMd = Services.ImportExport.Import(md);
+            static string Plain(string body) =>
+                string.Join("\n", Text.NoteFormat.ParseLines(body).Select(l => l.Kind + ":" + Text.NoteFormat.PlainText(l.Text)));
+            bool mdOk = fromMd.Count == 3 &&
+                        fromMd.Zip(notes).All(p => p.First.Title == p.Second.Title &&
+                                                   p.First.Color == p.Second.Color &&
+                                                   p.First.IsArchived == p.Second.IsArchived &&
+                                                   Plain(p.First.Body) == Plain(p.Second.Body));
+            results.Add(("markdown export -> import", mdOk,
+                         string.Join(" | ", fromMd.Select(n => $"{n.Title}/{n.Color}/{n.Body.Replace("\n", "\\n")}"))));
+
+            // A plain .md file without our headings becomes notes too.
+            var plain = Services.ImportExport.FromMarkdown("intro line\n\n# First\nhello\n## Second\n- a\n- b", "MyFile");
+            results.Add(("plain markdown splits on headings",
+                         plain.Count == 3 && plain[0].Title == "MyFile" && plain[1].Title == "First" && plain[2].Body == "- a\n- b",
+                         string.Join(" | ", plain.Select(n => n.Title))));
+
+            // JSON: identical round trip, and importing the same file twice adds nothing.
+            string json = Path.Combine(folder, "export.json");
+            Services.ImportExport.ExportJson(json, notes);
+            var fromJson = Services.ImportExport.Import(json);
+            bool jsonOk = fromJson.Count == 3 && fromJson.Zip(notes).All(p =>
+                p.First.Id == p.Second.Id && p.First.Title == p.Second.Title && p.First.Body == p.Second.Body);
+            results.Add(("json export -> import", jsonOk, $"{fromJson.Count} notes"));
+
+            int before = store.Notes.Count;
+            int firstAdd = store.AddImported(Services.ImportExport.Import(json)).Count;
+            int secondAdd = store.AddImported(Services.ImportExport.Import(json)).Count;
+            results.Add(("import twice adds once", firstAdd == 3 && secondAdd == 0 && store.Notes.Count == before + 3,
+                         $"first {firstAdd}, second {secondAdd}"));
+
+            // Restore swap and undo.
+            var previous = store.ReplaceAll(fromMd);
+            bool swapped = store.Notes.Count == 3;
+            store.ReplaceAll(previous);
+            results.Add(("restore + undo", swapped && store.Notes.Count == before + 3, $"{store.Notes.Count}"));
+        }
+        catch (Exception ex)
+        {
+            results.Add(("backup/export", false, ex.ToString()));
         }
         finally
         {

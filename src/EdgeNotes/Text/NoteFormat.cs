@@ -45,7 +45,7 @@ public static partial class NoteFormat
     private static partial Regex Link();
 
     /// <summary>Symbols that can be written as "\x" to mean a literal x.</summary>
-    public const string EscapableChars = @"\*~[]()<>-.•";
+    public const string EscapableChars = @"\*~[]()<>-.•#";
 
     /// <summary>A line's text with all formatting marks removed (for titles and previews).</summary>
     public static string PlainText(string text) =>

@@ -1,5 +1,3 @@
-using System.Drawing.Drawing2D;
-using EdgeNotes.Interop;
 using EdgeNotes.Models;
 using Drawing = System.Drawing;
 using WinForms = System.Windows.Forms;
@@ -69,9 +67,17 @@ internal sealed class TrayIcon : IDisposable
     public event Action<int>? VisibleCountRequested;
     public event Action<string?>? ScreenRequested;
     public event Action<AppTheme>? ThemeRequested;
+    public event Action? ExportRequested;
+    public event Action? ImportRequested;
+    public event Action<Services.BackupInfo>? RestoreBackupRequested;
 
     /// <summary>Asked each time the menu opens, to list the completed notes.</summary>
     public Func<IEnumerable<Note>>? GetCompletedNotes { get; set; }
+
+    /// <summary>Asked each time the menu opens, to list the automatic backups.</summary>
+    public Func<IEnumerable<Services.BackupInfo>>? GetBackups { get; set; }
+
+    private readonly WinForms.ToolStripMenuItem _backupMenu = new("Restore a backup");
 
     public TrayIcon()
     {
@@ -116,14 +122,23 @@ internal sealed class TrayIcon : IDisposable
         menu.Items.Add(_fullscreenItem);
         menu.Items.Add(_startupItem);
         menu.Items.Add(settings);
+
+        // ---- Backup & export submenu ("&&" shows a single "&" in Windows menus)
+        var backup = new WinForms.ToolStripMenuItem("Backup && export");
+        backup.DropDownItems.Add(Item("Export notes…", () => ExportRequested?.Invoke()));
+        backup.DropDownItems.Add(Item("Import notes…", () => ImportRequested?.Invoke()));
+        backup.DropDownItems.Add(new WinForms.ToolStripSeparator());
+        backup.DropDownItems.Add(_backupMenu);
+        menu.Items.Add(backup);
         menu.Items.Add(new WinForms.ToolStripSeparator());
         menu.Items.Add(Item("Quit EdgeNotes", () => QuitRequested?.Invoke()));
 
-        _iconImage = CreateIconImage();
+        // Pick the icon frame that matches the tray size at the current display scaling.
+        _iconImage = Theme.AppIcon.ForTray(WinForms.SystemInformation.SmallIconSize.Width);
         _icon = new WinForms.NotifyIcon
         {
             Icon = _iconImage,
-            Text = "EdgeNotes",
+            Text = "EdgeNotes 1.0",
             ContextMenuStrip = menu,
             Visible = true,
         };
@@ -139,6 +154,7 @@ internal sealed class TrayIcon : IDisposable
         {
             RebuildCompletedMenu();
             RebuildScreenMenu();
+            RebuildBackupMenu();
         };
         RebuildCompletedMenu();
     }
@@ -163,6 +179,29 @@ internal sealed class TrayIcon : IDisposable
             item.Checked = item.Tag is int n && n == state.VisibleTabs;
         foreach (WinForms.ToolStripMenuItem item in _themeMenu.DropDownItems)
             item.Checked = item.Tag is AppTheme t && t == state.Theme;
+    }
+
+    /// <summary>Shows a small Windows notification from the tray icon (e.g. "Exported 12 notes").</summary>
+    public void ShowInfo(string message) =>
+        _icon.ShowBalloonTip(5000, "EdgeNotes", message, WinForms.ToolTipIcon.Info);
+
+    /// <summary>"Restore a backup ▸" lists the automatic backups, newest first.</summary>
+    private void RebuildBackupMenu()
+    {
+        _backupMenu.DropDownItems.Clear();
+        var backups = GetBackups?.Invoke().ToList() ?? [];
+        if (backups.Count == 0)
+        {
+            _backupMenu.DropDownItems.Add(new WinForms.ToolStripMenuItem("No backups yet") { Enabled = false });
+            return;
+        }
+        foreach (var b in backups)
+        {
+            string count = b.NoteCount < 0 ? "unreadable" : $"{b.NoteCount} notes";
+            var item = Item($"{b.SavedLocal:ddd d MMM, HH:mm}   ·   {count}", () => RestoreBackupRequested?.Invoke(b));
+            item.Enabled = b.NoteCount >= 0;
+            _backupMenu.DropDownItems.Add(item);
+        }
     }
 
     /// <summary>Shows a small Windows notification from the tray icon (used for problems).</summary>
@@ -220,53 +259,6 @@ internal sealed class TrayIcon : IDisposable
             {
                 Checked = isCurrent,
             });
-        }
-    }
-
-    /// <summary>
-    /// Draws the tray icon in code: three pastel pills side by side,
-    /// like the deck at rest. (A proper .ico file comes in Phase 6.)
-    /// </summary>
-    private static Drawing.Icon CreateIconImage()
-    {
-        Drawing.Color[] colors =
-        [
-            Drawing.Color.FromArgb(0xBF, 0xE6, 0xD1), // mint
-            Drawing.Color.FromArgb(0xF8, 0xDF, 0x8F), // yellow
-            Drawing.Color.FromArgb(0xF6, 0xC9, 0xD6), // pink
-        ];
-
-        using var bitmap = new Drawing.Bitmap(32, 32, Drawing.Imaging.PixelFormat.Format32bppArgb);
-        using (var g = Drawing.Graphics.FromImage(bitmap))
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Drawing.Color.Transparent);
-
-            const int pillWidth = 7, pillHeight = 24, gap = 3, top = 4;
-            int left = (32 - (3 * pillWidth + 2 * gap)) / 2;
-
-            for (int i = 0; i < colors.Length; i++)
-            {
-                int x = left + i * (pillWidth + gap);
-                using var path = new GraphicsPath();
-                path.AddArc(x, top, pillWidth, pillWidth, 180, 180);                          // round top
-                path.AddArc(x, top + pillHeight - pillWidth, pillWidth, pillWidth, 0, 180);  // round bottom
-                path.CloseFigure();
-                using var brush = new Drawing.SolidBrush(colors[i]);
-                g.FillPath(brush, path);
-            }
-        }
-
-        // GetHicon creates an unmanaged handle; clone it into a managed Icon and free the handle.
-        IntPtr handle = bitmap.GetHicon();
-        try
-        {
-            using var temp = Drawing.Icon.FromHandle(handle);
-            return (Drawing.Icon)temp.Clone();
-        }
-        finally
-        {
-            NativeMethods.DestroyIcon(handle);
         }
     }
 
