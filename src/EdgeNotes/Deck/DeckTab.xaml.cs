@@ -141,10 +141,28 @@ public partial class DeckTab : UserControl
 
     // ================================================================ pill <-> tab
 
-    /// <summary>Grows into a tab (true) or shrinks back to a pill (false).</summary>
-    public void Animate(bool expanded)
+    /// <summary>
+    /// Grows into a tab (true) or shrinks back to a pill (false).
+    /// <paramref name="instant"/> jumps straight there (used when the deck closes:
+    /// the open deck fades away on top while the pills are already in place underneath).
+    /// </summary>
+    public void Animate(bool expanded, bool instant = false)
     {
         _expanded = expanded;
+        if (instant)
+        {
+            Paper.CornerRadius = TargetCorner(expanded);
+            SetNow(Paper, WidthProperty, expanded ? DeckMetrics.TabWidth : DeckMetrics.PillWidth);
+            SetNow(Paper, HeightProperty, expanded ? DeckMetrics.TabHeight : DeckMetrics.PillHeight);
+            SetNow(TitleText, OpacityProperty, expanded ? 1 : 0);
+            Shadow.BeginAnimation(DropShadowEffect.OpacityProperty, null);
+            Shadow.Opacity = expanded ? 0.12 : 0;
+            _paperBrush.BeginAnimation(SolidColorBrush.ColorProperty, null);
+            _paperBrush.Color = expanded ? Palette.Deep(Note.Color) : Palette.Paper(Note.Color);
+            BeginAnimation(MarginProperty, null);
+            Margin = TargetMargin(expanded);
+            return;
+        }
 
         // Lower tabs finish slightly later, which gives a soft "fanning out" feel.
         var duration = (expanded ? DeckMetrics.ExpandDuration : DeckMetrics.CollapseDuration)
@@ -254,6 +272,13 @@ public partial class DeckTab : UserControl
         return _side == DeckSide.Left
             ? new CornerRadius(0, r, r, 0)
             : new CornerRadius(r, 0, 0, r);
+    }
+
+    /// <summary>Stops any animation on a property and sets it straight away.</summary>
+    private static void SetNow(UIElement target, DependencyProperty property, double value)
+    {
+        target.BeginAnimation(property, null);
+        target.SetValue(property, value);
     }
 
     /// <summary>Animates a number property from its current value (so interrupted animations stay smooth).</summary>

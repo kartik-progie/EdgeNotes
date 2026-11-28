@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using EdgeNotes.Interop;
 using EdgeNotes.Models;
@@ -80,7 +81,9 @@ public partial class DeckWindow : Window
         DeckArea.RenderTransform = _deckShift;
         ApplyTheme();
 
-        _collapseTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+        // Peeky closes almost as soon as the mouse leaves; this short delay just
+        // ignores a mouse that flicks off the edge for a split second.
+        _collapseTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
         _collapseTimer.Tick += (_, _) => CollapseIfMouseGone();
 
         _switchTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
@@ -191,7 +194,9 @@ public partial class DeckWindow : Window
         var align = left ? HorizontalAlignment.Left : HorizontalAlignment.Right;
 
         DeckArea.HorizontalAlignment = align;
-        DeckArea.Padding = left ? new Thickness(0, 16, 12, 16) : new Thickness(12, 16, 0, 16);
+        // The bottom padding reaches down to the "+" button, so moving onto it never
+        // passes through a gap (which would start closing the deck).
+        DeckArea.Padding = left ? new Thickness(0, 16, 12, 22) : new Thickness(12, 16, 0, 22);
         Rail.HorizontalAlignment = align;
         Rail.Width = DeckMetrics.RailWidth;
         Rail.CornerRadius = new CornerRadius(DeckMetrics.RailWidth / 2);
@@ -351,9 +356,60 @@ public partial class DeckWindow : Window
         _keyboardHoldTimer.Stop();
 
         _switchTimer.Stop();
-        CloseOpenCard();
-        Overflow.Hide();
-        SetExpanded(false);
+        FadeClose();
+    }
+
+    /// <summary>
+    /// Closes the deck the way Peeky Notes does: the whole open deck (tabs, card,
+    /// "+", list) quickly fades out as one piece, while the pills are already back
+    /// in place underneath. Done with a snapshot of the open deck that fades away.
+    /// </summary>
+    private void FadeClose()
+    {
+        if (!_expanded) return;
+
+        // Half-resolution snapshot (96 dpi): 4x less work than full sharpness on a
+        // high-DPI screen, and no one can see the softness during a 0.1 s fade.
+        int width = (int)Math.Ceiling(Root.ActualWidth);
+        int height = (int)Math.Ceiling(Root.ActualHeight);
+        if (width > 0 && height > 0)
+        {
+            var snapshot = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+            snapshot.Render(Root);
+            snapshot.Freeze();
+            Ghost.BeginAnimation(OpacityProperty, null);
+            Ghost.Source = snapshot;
+            Ghost.Opacity = 1;
+        }
+
+        // Underneath the snapshot, jump straight back to the resting pills.
+        CloseOpenCard(instant: true);
+        Overflow.HideNow();
+        SetExpanded(false, instant: true);
+
+        var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(110)) { EasingFunction = new QuadraticEase() };
+        fade.Completed += (_, _) => ClearGhost();
+
+        // Start fading only once the snapshot has actually been drawn on screen,
+        // otherwise a quick fade could finish before its first frame appears.
+        EventHandler? startFade = null;
+        startFade = (_, _) =>
+        {
+            CompositionTarget.Rendering -= startFade;
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (Ghost.Source is not null) Ghost.BeginAnimation(OpacityProperty, fade);
+            }, DispatcherPriority.Background);
+        };
+        CompositionTarget.Rendering += startFade;
+    }
+
+    /// <summary>Drops the closing snapshot (frees its memory).</summary>
+    private void ClearGhost()
+    {
+        Ghost.BeginAnimation(OpacityProperty, null);
+        Ghost.Opacity = 0;
+        Ghost.Source = null;
     }
 
     private void OnTabHovered(DeckTab tab)
@@ -434,10 +490,25 @@ public partial class DeckWindow : Window
         }, "Open (moves it to the top of the deck)");
     }
 
-    private void SetExpanded(bool expand)
+    private void SetExpanded(bool expand, bool instant = false)
     {
         if (_expanded == expand) return;
         _expanded = expand;
+
+        // Re-opening while the close fade is still running: drop the fading snapshot.
+        if (expand && Ghost.Source is not null) ClearGhost();
+
+        if (instant)
+        {
+            foreach (var tab in _tabs) tab.Animate(expand, instant: true);
+            SetChipNow(expand);
+            Rail.BeginAnimation(OpacityProperty, null);
+            Rail.Opacity = expand ? 0 : 1;
+            PlusButton.IsHitTestVisible = expand;
+            PlusButton.BeginAnimation(OpacityProperty, null);
+            PlusButton.Opacity = expand ? 1 : 0;
+            return;
+        }
 
         foreach (var tab in _tabs) tab.Animate(expand);
         AnimateChip(expand);
@@ -468,6 +539,19 @@ public partial class DeckWindow : Window
             new ThicknessAnimation(ChipMargin(expanded), duration) { EasingFunction = ease });
         ChipText.BeginAnimation(OpacityProperty,
             new DoubleAnimation(expanded ? 1 : 0, TimeSpan.FromMilliseconds(expanded ? 160 : 80)));
+    }
+
+    private void SetChipNow(bool expanded)
+    {
+        OverflowChip.CornerRadius = ChipCorner(expanded);
+        OverflowChip.BeginAnimation(WidthProperty, null);
+        OverflowChip.Width = expanded ? DeckMetrics.ChipWidth : DeckMetrics.ChipRestWidth;
+        OverflowChip.BeginAnimation(HeightProperty, null);
+        OverflowChip.Height = expanded ? DeckMetrics.ChipHeight : DeckMetrics.ChipRestHeight;
+        OverflowChip.BeginAnimation(MarginProperty, null);
+        OverflowChip.Margin = ChipMargin(expanded);
+        ChipText.BeginAnimation(OpacityProperty, null);
+        ChipText.Opacity = expanded ? 1 : 0;
     }
 
     private Thickness ChipMargin(bool expanded)
@@ -663,6 +747,9 @@ public partial class DeckWindow : Window
         SetExpanded(true);
         if (index >= 0 && index < _tabs.Count) OpenCard(_tabs[index]);
     }
+
+    /// <summary>Developer demo: close the deck the normal way.</summary>
+    public void DebugClose() => FadeClose();
 #endif
 
     // ================================================================ screen changes

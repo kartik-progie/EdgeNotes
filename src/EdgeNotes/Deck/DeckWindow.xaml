@@ -40,7 +40,7 @@
                 HorizontalAlignment="Left"
                 VerticalAlignment="Center"
                 Background="#01000000"
-                Padding="0,16,12,16"
+                Padding="0,16,12,22"
                 MouseEnter="Zone_MouseEnter"
                 MouseLeave="Zone_MouseLeave">
             <Grid>
@@ -117,5 +117,15 @@
                 </Border>
             </Grid>
         </Border>
+
+        <!--
+          Closing: a snapshot of the open deck shown on top, which fades out quickly
+          while the real deck is already back to pills underneath (like Peeky Notes).
+        -->
+        <Image x:Name="Ghost"
+               IsHitTestVisible="False"
+               Stretch="None"
+               HorizontalAlignment="Left"
+               VerticalAlignment="Top" />
     </Grid>
 </Window>

@@ -13,7 +13,7 @@ recording (28 Nov 2026, 18.6 s: Peeky 0-9.5 s, EdgeNotes 10-17 s).
 Measurements come from the video pixels. Sizes are in Windows units (1 unit = 2 screen
 pixels at your 200% display scaling).
 
-**Progress: 30 done · 3 still open (closing, section 7) · 5 kept / already the same**
+**Progress: 33 done · 0 still open · 5 kept / already the same**
 
 ---
 
@@ -86,9 +86,9 @@ pixels at your 200% display scaling).
 
 | | Item | Peeky Notes | EdgeNotes before | Decision | EdgeNotes now |
 |---|---|---|---|---|---|
-| [ ] | Delay before closing | Almost none (~50 ms) | 300 ms wait | Not asked yet | Unchanged (300 ms) |
-| [ ] | Motion | Whole deck quickly fades out | Card slides into the edge while fading; tabs shrink | Not asked yet | Card slides back into the edge, tabs shrink |
-| [ ] | Total time | ~100 ms | ~500 ms | Not asked yet | Unchanged (~450 ms) |
+| [x] | Delay before closing | Almost none (~50 ms) | 300 ms wait | Make like Peeky | 50 ms |
+| [x] | Motion | Whole deck quickly fades out | Card slides into the edge while fading; tabs shrink | Make like Peeky | Whole open deck fades out as one piece; pills already back underneath |
+| [x] | Total time | ~100 ms | ~500 ms | Make like Peeky | ~100 ms fade (≈150 ms from mouse leaving) |
 
 ## 8. Other
 
@@ -117,3 +117,14 @@ pixels at your 200% display scaling).
 - "+" is white with a dark cross; normal arrow cursor everywhere on the deck.
 - Note colours are never dimmed in dark mode any more (deck and editor).
 - Checked with a no-mouse demo recording on both edges; 45/45 self-tests pass.
+
+### 29 Nov 2026 - closing like Peeky
+- Closing delay 300 ms → 50 ms (just enough to ignore a mouse flicking off the edge).
+- Closing motion: a snapshot of the open deck is shown on top and fades out in ~100 ms
+  while the real deck is already back to pills underneath - the same quick crossfade (with
+  the faint "ghost" frames) seen in Peeky. No sliding or shrinking any more.
+- The snapshot is taken at half resolution and the fade starts only after it's on screen,
+  so the fade is never skipped (an early version vanished in one frame - found by filming).
+- The hover area now reaches down to the "+" button, so with the shorter delay, moving onto
+  "+" can't accidentally close the deck.
+- Measured on film: deck fully gone ~100 ms after the close starts; 45/45 self-tests pass.

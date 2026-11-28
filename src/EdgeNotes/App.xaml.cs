@@ -200,7 +200,8 @@ public partial class App : Application
         deck.ShowNotes(store.Notes);
         deck.Show();
 
-        // t=1.0s open deck + first card, t=2.5s switch to the second card, t=4.5s quit.
+        // t=1.0s open deck + first card, t=2.5s switch to the second card,
+        // t=3.8s close the deck, t=4.8s quit.
         void At(int ms, Action action)
         {
             var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) };
@@ -209,7 +210,8 @@ public partial class App : Application
         }
         At(1000, () => deck.DebugOpen(first));
         At(2500, () => deck.DebugOpen(second));
-        At(4500, () => Shutdown());
+        At(3800, () => deck.DebugClose());
+        At(4800, () => Shutdown());
     }
 #endif
 

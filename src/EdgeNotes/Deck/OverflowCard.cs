@@ -142,6 +142,18 @@ public sealed class OverflowCard : Border
         Animate(this, OpacityProperty, 0, 200, EaseIn);
     }
 
+    /// <summary>Hides immediately, no animation (the deck's close fade covers it).</summary>
+    public void HideNow()
+    {
+        IsShown = false;
+        CurrentList = null;
+        IsHitTestVisible = false;
+        _slide.BeginAnimation(TranslateTransform.XProperty, null);
+        _slide.X = HiddenX;
+        BeginAnimation(OpacityProperty, null);
+        Opacity = 0;
+    }
+
     /// <summary>One line: color dot, title, "3d".</summary>
     private static FrameworkElement BuildRow(Note note, DateTime time, Action<Note> onPick, string hint)
     {
