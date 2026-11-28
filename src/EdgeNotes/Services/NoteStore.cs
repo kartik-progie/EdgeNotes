@@ -131,6 +131,52 @@ public sealed class NoteStore
         return note;
     }
 
+    /// <summary>Completed (archived) notes, most recently completed first.</summary>
+    public IEnumerable<Note> CompletedNotes =>
+        Notes.Where(n => n.IsArchived).OrderByDescending(n => n.CompletedUtc ?? n.EditedUtc);
+
+    /// <summary>Removes a note. Returns its position so <see cref="Insert"/> can undo exactly.</summary>
+    public int Remove(Note note)
+    {
+        int index = Notes.IndexOf(note);
+        if (index >= 0) Notes.RemoveAt(index);
+        MarkChanged();
+        return index;
+    }
+
+    /// <summary>Puts a removed note back (used by Undo).</summary>
+    public void Insert(Note note, int index)
+    {
+        if (Notes.Contains(note)) return;
+        Notes.Insert(Math.Clamp(index, 0, Notes.Count), note);
+        MarkChanged();
+    }
+
+    /// <summary>Moves a note to the top of the deck.</summary>
+    public void MoveToTop(Note note)
+    {
+        note.Order = ActiveNotes.Select(n => n.Order).DefaultIfEmpty(0).Min() - 1;
+        NormalizeOrder();
+    }
+
+    /// <summary>Sets the deck order from a list of note ids (top to bottom).</summary>
+    public void SetOrder(IReadOnlyList<Guid> ids)
+    {
+        for (int i = 0; i < ids.Count; i++)
+        {
+            if (Notes.FirstOrDefault(n => n.Id == ids[i]) is { } note) note.Order = i;
+        }
+        NormalizeOrder();
+    }
+
+    /// <summary>Renumbers deck positions 0, 1, 2... (keeps the current order).</summary>
+    public void NormalizeOrder()
+    {
+        int i = 0;
+        foreach (var note in ActiveNotes.ToList()) note.Order = i++;
+        MarkChanged();
+    }
+
     /// <summary>Call after any change to a note. The actual save happens shortly after.</summary>
     public void MarkChanged()
     {

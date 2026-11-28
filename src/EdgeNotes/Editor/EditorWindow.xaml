@@ -207,8 +207,8 @@
             <StackPanel x:Name="ColorDots" Orientation="Horizontal" VerticalAlignment="Center" />
 
             <Button x:Name="DeleteButton" Grid.Column="2" Style="{StaticResource TextButton}"
-                    Foreground="#B8553E" IsEnabled="False"
-                    ToolTip="Delete with undo arrives in Phase 4" Content="Delete" />
+                    Foreground="#B8553E" Click="Delete_Click"
+                    ToolTip="Delete this note (you can undo for 10 seconds)" Content="Delete" />
             <Button Grid.Column="3" Style="{StaticResource TextButton}"
                     Click="MarkComplete_Click" Content="Mark complete"
                     ToolTip="Done with this note: it leaves the deck" />

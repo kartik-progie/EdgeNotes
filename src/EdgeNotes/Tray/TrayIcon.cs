@@ -17,21 +17,40 @@ internal sealed class TrayIcon : IDisposable
     private readonly Drawing.Icon _iconImage;
     private readonly WinForms.ToolStripMenuItem _sideItem;
     private readonly WinForms.ToolStripMenuItem _deckItem;
+    private readonly WinForms.ToolStripMenuItem _completedMenu;
+    private readonly WinForms.ToolStripMenuItem _visibleMenu;
 
     public event Action? NewNoteRequested;
     public event Action? ToggleSideRequested;
     public event Action? ToggleDeckRequested;
     public event Action? OpenFolderRequested;
     public event Action? QuitRequested;
+    public event Action<Note>? RestoreRequested;
+    public event Action<Note>? DeleteRequested;
+    public event Action<int>? VisibleCountRequested;
+
+    /// <summary>Asked each time the menu opens, to list the completed notes.</summary>
+    public Func<IEnumerable<Note>>? GetCompletedNotes { get; set; }
 
     public TrayIcon()
     {
         _sideItem = new WinForms.ToolStripMenuItem("Move deck to right edge", null, (_, _) => ToggleSideRequested?.Invoke());
         _deckItem = new WinForms.ToolStripMenuItem("Hide deck", null, (_, _) => ToggleDeckRequested?.Invoke());
+        _completedMenu = new WinForms.ToolStripMenuItem("Completed notes");
+
+        // "Visible notes" 3..8: how many tabs the deck shows before the "+N" chip.
+        _visibleMenu = new WinForms.ToolStripMenuItem("Notes on deck");
+        for (int count = 3; count <= 8; count++)
+        {
+            int n = count;
+            _visibleMenu.DropDownItems.Add(new WinForms.ToolStripMenuItem(n.ToString(), null, (_, _) => VisibleCountRequested?.Invoke(n)) { Tag = n });
+        }
 
         var menu = new WinForms.ContextMenuStrip();
         menu.Items.Add(new WinForms.ToolStripMenuItem("New note", null, (_, _) => NewNoteRequested?.Invoke()));
+        menu.Items.Add(_completedMenu);
         menu.Items.Add(new WinForms.ToolStripSeparator());
+        menu.Items.Add(_visibleMenu);
         menu.Items.Add(_sideItem);
         menu.Items.Add(_deckItem);
         menu.Items.Add(new WinForms.ToolStripMenuItem("Open notes folder", null, (_, _) => OpenFolderRequested?.Invoke()));
@@ -52,13 +71,49 @@ internal sealed class TrayIcon : IDisposable
         {
             if (e.Button == WinForms.MouseButtons.Left) ToggleDeckRequested?.Invoke();
         };
+
+        // The completed list is rebuilt every time the menu opens, so it's always current.
+        menu.Opening += (_, _) => RebuildCompletedMenu();
+        RebuildCompletedMenu();
     }
 
     /// <summary>Keeps the menu text in sync with the current state.</summary>
-    public void UpdateState(DeckSide side, bool deckVisible)
+    public void UpdateState(DeckSide side, bool deckVisible, int visibleTabs)
     {
         _sideItem.Text = side == DeckSide.Left ? "Move deck to right edge" : "Move deck to left edge";
         _deckItem.Text = deckVisible ? "Hide deck" : "Show deck";
+        foreach (WinForms.ToolStripMenuItem item in _visibleMenu.DropDownItems)
+            item.Checked = item.Tag is int n && n == visibleTabs;
+    }
+
+    /// <summary>
+    /// "Completed notes ▸" lists finished notes; each has "Restore to deck" and
+    /// "Delete" (which can be undone for 10 seconds).
+    /// </summary>
+    private void RebuildCompletedMenu()
+    {
+        _completedMenu.DropDownItems.Clear();
+        var notes = GetCompletedNotes?.Invoke().ToList() ?? [];
+
+        if (notes.Count == 0)
+        {
+            _completedMenu.DropDownItems.Add(new WinForms.ToolStripMenuItem("No completed notes") { Enabled = false });
+            return;
+        }
+
+        foreach (var note in notes.Take(30))
+        {
+            string title = note.DisplayTitle;
+            if (title.Length > 36) title = title[..36] + "…";
+            string when = Text.RelativeTime.Short(note.CompletedUtc ?? note.EditedUtc);
+
+            var item = new WinForms.ToolStripMenuItem($"{title}   ·   {when}");
+            item.DropDownItems.Add(new WinForms.ToolStripMenuItem("Restore to deck", null, (_, _) => RestoreRequested?.Invoke(note)));
+            item.DropDownItems.Add(new WinForms.ToolStripMenuItem("Delete", null, (_, _) => DeleteRequested?.Invoke(note)));
+            _completedMenu.DropDownItems.Add(item);
+        }
+        if (notes.Count > 30)
+            _completedMenu.DropDownItems.Add(new WinForms.ToolStripMenuItem($"…and {notes.Count - 30} more (oldest)") { Enabled = false });
     }
 
     /// <summary>Shows a small Windows notification from the tray icon (used for problems).</summary>

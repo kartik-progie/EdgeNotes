@@ -46,6 +46,9 @@ public partial class EditorWindow : Window
     /// <summary>"Mark complete" clicked.</summary>
     public event Action<Note>? MarkCompleteRequested;
 
+    /// <summary>"Delete" clicked.</summary>
+    public event Action<Note>? DeleteRequested;
+
     public Note Note { get; }
 
     /// <param name="note">The note to edit.</param>
@@ -250,6 +253,12 @@ public partial class EditorWindow : Window
     {
         Flush();
         MarkCompleteRequested?.Invoke(Note);
+    }
+
+    private void Delete_Click(object sender, RoutedEventArgs e)
+    {
+        Flush();   // so Undo brings back exactly what you had
+        DeleteRequested?.Invoke(Note);
     }
 
     // ================================================================ colors

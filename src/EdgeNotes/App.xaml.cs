@@ -22,6 +22,7 @@ public partial class App : Application
     private NoteStore? _store;
     private DeckWindow? _deck;
     private TrayIcon? _tray;
+    private UndoToast? _toast;
 
     /// <summary>Open editor windows, one per note at most.</summary>
     private readonly Dictionary<Guid, EditorWindow> _editors = [];
@@ -54,7 +55,21 @@ public partial class App : Application
         _deck.ShowNotes(_store.Notes);
         _deck.NewNoteRequested += CreateNote;
         _deck.NoteClicked += note => OpenEditor(note);
+        _deck.NotesReordered += ids =>
+        {
+            _store.SetOrder(ids);
+            _deck.ShowNotes(_store.Notes);
+        };
+        _deck.OverflowNoteClicked += note =>
+        {
+            // Opening a hidden note brings it to the top of the deck, so it's easy to find again.
+            _store.MoveToTop(note);
+            _deck.ShowNotes(_store.Notes);
+            OpenEditor(note);
+        };
         _deck.Show();
+
+        _toast = new UndoToast();
 
         _tray = new TrayIcon();
         _tray.NewNoteRequested += CreateNote;
@@ -62,6 +77,15 @@ public partial class App : Application
         _tray.ToggleDeckRequested += OnToggleDeck;
         _tray.OpenFolderRequested += OpenNotesFolder;
         _tray.QuitRequested += Quit;
+        _tray.GetCompletedNotes = () => _store.CompletedNotes;
+        _tray.RestoreRequested += Restore;
+        _tray.DeleteRequested += DeleteNote;
+        _tray.VisibleCountRequested += count =>
+        {
+            _settings.MaxVisibleTabs = count;
+            _deck.ShowNotes(_store.Notes);
+            RefreshTray();
+        };
         RefreshTray();
 
         _store.SaveFailed += message => _tray.ShowWarning(message);
@@ -105,6 +129,7 @@ public partial class App : Application
         };
         editor.LayoutChanged += _ => _store.MarkChanged();
         editor.MarkCompleteRequested += MarkComplete;
+        editor.DeleteRequested += DeleteNote;
         editor.Closed += (_, _) =>
         {
             _editors.Remove(note.Id);
@@ -116,15 +141,64 @@ public partial class App : Application
         editor.Activate();
     }
 
-    /// <summary>"Mark complete": the note leaves the deck (restoring it comes in Phase 4).</summary>
+    /// <summary>
+    /// "Mark complete": the note leaves the deck and goes to tray > Completed notes.
+    /// A 10-second Undo puts it straight back.
+    /// </summary>
     private void MarkComplete(Note note)
     {
         if (_store is null || _deck is null) return;
 
         note.IsArchived = true;
+        note.CompletedUtc = DateTime.UtcNow;
         _store.MarkChanged();
-        if (_editors.TryGetValue(note.Id, out var editor)) editor.Close();
+        CloseEditor(note);
         _deck.ShowNotes(_store.Notes);
+
+        _toast?.Present("Marked complete", () =>
+        {
+            note.IsArchived = false;
+            note.CompletedUtc = null;
+            _store.MarkChanged();
+            _deck.ShowNotes(_store.Notes);
+        }, _settings.Side);
+    }
+
+    /// <summary>Tray > Completed notes > Restore: back onto the deck, at the top.</summary>
+    private void Restore(Note note)
+    {
+        if (_store is null || _deck is null) return;
+
+        note.IsArchived = false;
+        note.CompletedUtc = null;
+        _store.MoveToTop(note);
+        if (!_deck.IsVisible) _deck.Show();
+        _deck.ShowNotes(_store.Notes);
+        RefreshTray();
+    }
+
+    /// <summary>
+    /// Delete, no "are you sure?" popup. Instead a toast offers Undo for 10 seconds,
+    /// which puts the note back exactly where it was.
+    /// </summary>
+    private void DeleteNote(Note note)
+    {
+        if (_store is null || _deck is null) return;
+
+        CloseEditor(note);
+        int index = _store.Remove(note);
+        _deck.ShowNotes(_store.Notes);
+
+        _toast?.Present("Note deleted", () =>
+        {
+            _store.Insert(note, index);
+            _deck.ShowNotes(_store.Notes);
+        }, _settings.Side);
+    }
+
+    private void CloseEditor(Note note)
+    {
+        if (_editors.TryGetValue(note.Id, out var editor)) editor.Close();
     }
 
     // ================================================================ tray actions
@@ -153,7 +227,7 @@ public partial class App : Application
     }
 
     private void RefreshTray() =>
-        _tray?.UpdateState(_settings.Side, _deck?.IsVisible ?? false);
+        _tray?.UpdateState(_settings.Side, _deck?.IsVisible ?? false, _settings.MaxVisibleTabs);
 
     // ================================================================ quitting
 
@@ -166,6 +240,7 @@ public partial class App : Application
 
     private void Quit()
     {
+        _toast?.Dismiss();   // a pending delete/complete simply stays done
         SaveEverything();
         Shutdown();
     }

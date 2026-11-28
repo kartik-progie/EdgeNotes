@@ -1,9 +1,9 @@
 <!--
   The deck: a borderless, transparent, always-on-top window glued to one screen
   edge. Fully transparent pixels let clicks pass through to the apps behind it,
-  so only the pills/tabs/card themselves are "solid".
+  so only the pills/tabs/cards themselves are "solid".
 
-  The window is 500 wide so the peek card (plus its shadow) has room to slide out.
+  The window is 500 wide so the cards (plus shadow) have room to slide out.
 -->
 <Window x:Class="EdgeNotes.Deck.DeckWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -22,9 +22,9 @@
         UseLayoutRounding="True">
     <Grid x:Name="Root">
         <!--
-          The peek card. It's declared FIRST so it is drawn UNDER the tabs:
-          it looks like the paper slides out from behind the stack, and the
-          tabs stay visible so you can sweep up/down to switch notes.
+          The peek card and the overflow list are declared FIRST so they are drawn
+          UNDER the tabs: the paper slides out from behind the stack, and the tabs
+          stay visible so you can sweep up/down to switch notes.
         -->
         <local:PeekCard x:Name="Card"
                         VerticalAlignment="Top"
@@ -32,6 +32,10 @@
                         MouseEnter="Zone_MouseEnter"
                         MouseLeave="Zone_MouseLeave"
                         MouseLeftButtonUp="Card_Click" />
+
+        <local:OverflowCard x:Name="Overflow"
+                            MouseEnter="Zone_MouseEnter"
+                            MouseLeave="Zone_MouseLeave" />
 
         <!--
           Hover zone around the pills. Its background is black at alpha 1/255:
@@ -53,12 +57,48 @@
                         Margin="5,-7,0,-7"
                         CornerRadius="8.5" />
 
-                <!-- The tabs, top to bottom. Later tabs draw on top (shingled). -->
-                <StackPanel x:Name="TabStack" HorizontalAlignment="Left" />
+                <StackPanel x:Name="Column" HorizontalAlignment="Left">
+                    <!-- The tabs, top to bottom. Later tabs draw on top (shingled).
+                         Press + drag a tab to reorder; press + release to open it. -->
+                    <StackPanel x:Name="TabStack"
+                                HorizontalAlignment="Left"
+                                PreviewMouseLeftButtonDown="TabStack_MouseDown"
+                                MouseMove="TabStack_MouseMove"
+                                PreviewMouseLeftButtonUp="TabStack_MouseUp"
+                                LostMouseCapture="TabStack_LostCapture" />
+
+                    <!-- "+N": more notes than fit. Hover it to see them. -->
+                    <Border x:Name="OverflowChip"
+                            HorizontalAlignment="Left"
+                            Visibility="Collapsed"
+                            Background="#E3DFD6"
+                            CornerRadius="3.5"
+                            Width="7" Height="10"
+                            Margin="10,8,0,0"
+                            Cursor="Hand"
+                            MouseEnter="Chip_MouseEnter"
+                            MouseLeftButtonUp="Chip_Click">
+                        <TextBlock x:Name="ChipText"
+                                   FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="#5A554C"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Opacity="0" />
+                    </Border>
+
+                    <!-- When there are no notes at all: one faint pill, so the deck can
+                         still be hovered to reach the "+" button. -->
+                    <Border x:Name="EmptyPill"
+                            HorizontalAlignment="Left"
+                            Visibility="Collapsed"
+                            Background="#8CC9C4BA"
+                            CornerRadius="3.5"
+                            Width="7" Height="22"
+                            Margin="10,0,0,0" />
+                </StackPanel>
 
                 <!--
-                  Round "+" button just below the tabs. The negative bottom margin
-                  places it under the stack without changing the deck's size, so the
+                  Round "+" button just below the column. The negative bottom margin
+                  places it under the column without changing the deck's size, so the
                   deck doesn't jump when the button fades in. Hidden at rest.
                 -->
                 <Border x:Name="PlusButton"
@@ -70,6 +110,7 @@
                         Opacity="0"
                         IsHitTestVisible="False"
                         Cursor="Hand"
+                        ToolTip="New note"
                         MouseLeftButtonUp="PlusButton_Click">
                     <Border.RenderTransform>
                         <ScaleTransform x:Name="PlusScale" CenterX="15" CenterY="15" />

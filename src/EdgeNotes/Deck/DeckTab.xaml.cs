@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using EdgeNotes.Models;
@@ -27,6 +28,17 @@ internal static class DeckMetrics
     public const double TabHoverWidth = 37; // a hovered tab slides out a bit further
     public const double TabCorner = 9;
 
+    // The "+N" chip under the tabs (more notes than fit). At rest it's a tiny grey pill.
+    public const double ChipRestWidth = 7;
+    public const double ChipRestHeight = 10;
+    public const double ChipRestGap = 8;
+    public const double ChipWidth = 30;
+    public const double ChipHeight = 22;
+    public const double ChipGap = 6;
+
+    // Dragging a tab further than this (in either direction) starts a reorder instead of a click.
+    public const double DragThreshold = 6;
+
     // The round "+" button under the tabs.
     public const double PlusSize = 30;
     public const double PlusGap = 12;     // space between the last tab and "+"
@@ -51,10 +63,11 @@ public partial class DeckTab : UserControl
     /// <summary>Raised when the mouse moves onto this tab.</summary>
     public event Action<DeckTab>? Hovered;
 
-    /// <summary>Raised when the tab is clicked (opens the note).</summary>
-    public event Action<DeckTab>? Clicked;
 
     public Note Note { get; }
+
+    /// <summary>Vertical shift used while dragging tabs to reorder them.</summary>
+    public TranslateTransform Shift { get; } = new();
 
     public DeckTab(Note note)
     {
@@ -64,6 +77,8 @@ public partial class DeckTab : UserControl
         TitleText.Foreground = Palette.SoftInk;
         TitleText.FontFamily = AppFonts.Sans;
         Refresh();
+
+        RenderTransform = Shift;
 
         // Start in the "at rest" state with no animation.
         Paper.Width = DeckMetrics.PillWidth;
@@ -76,7 +91,7 @@ public partial class DeckTab : UserControl
             Hovered?.Invoke(this);
         };
         Paper.MouseLeave += (_, _) => SetHover(false);
-        Paper.MouseLeftButtonUp += (_, _) => Clicked?.Invoke(this);
+
     }
 
     /// <summary>Position in the deck (0 = top). Changing it re-places the tab instantly.</summary>
@@ -130,6 +145,18 @@ public partial class DeckTab : UserControl
 
         var margin = new ThicknessAnimation(TargetMargin(expanded), new Duration(duration)) { EasingFunction = Ease };
         BeginAnimation(MarginProperty, margin);
+    }
+
+    /// <summary>Glides the tab up/down to make room while another tab is dragged.</summary>
+    public void AnimateShift(double y) =>
+        Shift.BeginAnimation(TranslateTransform.YProperty,
+            new DoubleAnimation(y, TimeSpan.FromMilliseconds(140)) { EasingFunction = Ease });
+
+    /// <summary>Puts the tab back in its normal place (no animation).</summary>
+    public void ResetShift()
+    {
+        Shift.BeginAnimation(TranslateTransform.YProperty, null);
+        Shift.Y = 0;
     }
 
     /// <summary>While the deck is open, the tab under the mouse pokes out a little more.</summary>

@@ -86,6 +86,13 @@ internal static class SelfTest
             }
         }
 
+        // ---- note storage: reorder, delete + undo, move to top, save + reload
+        foreach (var (name, ok, detail) in StoreChecks())
+        {
+            if (!ok) failures++;
+            report.AppendLine($"{(ok ? "PASS" : "FAIL")}  store: {name}{(ok ? "" : "  -> " + detail)}");
+        }
+
         report.AppendLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");
         File.WriteAllText(resultFile, report.ToString());
         return failures == 0 ? 0 : 1;
@@ -123,6 +130,54 @@ internal static class SelfTest
             NoteDocument.Normalize(doc);
         }
         return NoteDocument.Save(doc);
+    }
+
+    /// <summary>Runs NoteStore operations in a throwaway temp folder (never touches your real notes).</summary>
+    private static List<(string Name, bool Ok, string Detail)> StoreChecks()
+    {
+        var results = new List<(string, bool, string)>();
+        string folder = Path.Combine(Path.GetTempPath(), "EdgeNotes-selftest-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new Services.NoteStore(folder);
+            store.Load(); // creates the 3 welcome notes
+            string Titles() => string.Join(",", store.ActiveNotes.Select(n => n.DisplayTitle));
+
+            var ids = store.ActiveNotes.Select(n => n.Id).Reverse().ToList();
+            store.SetOrder(ids);
+            results.Add(("reorder", Titles() == "Ideas,Today,Welcome", Titles()));
+
+            var today = store.ActiveNotes.First(n => n.Title == "Today");
+            int index = store.Remove(today);
+            bool removed = Titles() == "Ideas,Welcome";
+            store.Insert(today, index);
+            results.Add(("delete + undo", removed && Titles() == "Ideas,Today,Welcome", Titles()));
+
+            store.MoveToTop(store.ActiveNotes.Last());
+            results.Add(("move to top", Titles() == "Welcome,Ideas,Today", Titles()));
+
+            var ideas = store.ActiveNotes.First(n => n.Title == "Ideas");
+            ideas.IsArchived = true;
+            ideas.CompletedUtc = DateTime.UtcNow;
+            store.SaveNow();
+            var reloaded = new Services.NoteStore(folder);
+            reloaded.Load();
+            bool ok = reloaded.ActiveNotes.Count() == 2 &&
+                      reloaded.CompletedNotes.Single().Title == "Ideas" &&
+                      reloaded.CompletedNotes.Single().CompletedUtc is not null &&
+                      File.Exists(Path.Combine(folder, "notes.json.bak"));
+            results.Add(("save + reload (completed kept, .bak made)", ok,
+                         $"{reloaded.ActiveNotes.Count()} active, {reloaded.CompletedNotes.Count()} completed"));
+        }
+        catch (Exception ex)
+        {
+            results.Add(("store", false, ex.Message));
+        }
+        finally
+        {
+            try { Directory.Delete(folder, recursive: true); } catch (IOException) { }
+        }
+        return results;
     }
 
     private static string Show(string s) => "\"" + s.Replace("\n", "\\n") + "\"";

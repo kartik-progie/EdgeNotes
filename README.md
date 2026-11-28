@@ -55,6 +55,6 @@ Converted from the official WOFF2 to TTF so Windows apps can use it.
 - [x] Phase 1 - tray icon + deck on the edge, always on top, no taskbar/Alt+Tab
 - [x] Phase 2 - peek animation, "+" button, JSON save/load
 - [x] Phase 3 - editor card
-- [ ] Phase 4 - mark complete/restore, undo delete, reorder, overflow chip
+- [x] Phase 4 - mark complete/restore, undo delete, reorder, overflow chip
 - [ ] Phase 5 - hotkeys, fullscreen hiding, start with Windows, multi-monitor, themes
 - [ ] Phase 6 - import/export, backups, polish, single-file .exe

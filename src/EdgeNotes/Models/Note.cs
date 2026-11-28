@@ -50,6 +50,9 @@ public sealed class Note
     /// <summary>True once the note is "marked complete" (it leaves the deck).</summary>
     public bool IsArchived { get; set; }
 
+    /// <summary>When it was marked complete (null while on the deck).</summary>
+    public DateTime? CompletedUtc { get; set; }
+
     /// <summary>Editor window stays above other windows.</summary>
     public bool IsPinned { get; set; }
 

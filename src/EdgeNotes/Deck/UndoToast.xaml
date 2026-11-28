@@ -1,0 +1,54 @@
+<!--
+  Small dark message in the bottom corner on the deck's side:
+      "Note deleted     Undo"
+  with a thin bar that shrinks over 10 seconds. Never takes focus, never in
+  the taskbar or Alt+Tab.
+-->
+<Window x:Class="EdgeNotes.Deck.UndoToast"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="EdgeNotes"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Focusable="False"
+        SizeToContent="WidthAndHeight"
+        FontFamily="Segoe UI Variable Text, Segoe UI">
+    <Border x:Name="Body"
+            Margin="14"
+            CornerRadius="10"
+            Background="#F22B2925"
+            Padding="16,9,8,9"
+            MouseEnter="Body_MouseEnter"
+            MouseLeave="Body_MouseLeave">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="16" ShadowDepth="3" Direction="270" Opacity="0.35" />
+        </Border.Effect>
+        <Grid>
+            <StackPanel Orientation="Horizontal">
+                <TextBlock x:Name="MessageText"
+                           Foreground="#F2EFE8" FontSize="13.5"
+                           VerticalAlignment="Center" />
+                <Button x:Name="UndoButton"
+                        Style="{StaticResource TextButton}"
+                        Content="Undo"
+                        Foreground="#F8DF8F"
+                        FontWeight="SemiBold"
+                        Margin="14,0,0,0"
+                        Click="Undo_Click" />
+            </StackPanel>
+
+            <!-- Time left before the change becomes final. -->
+            <Border x:Name="TimeBar"
+                    Height="2" CornerRadius="1"
+                    Background="#80F8DF8F"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Bottom"
+                    Margin="0,0,0,-6" />
+        </Grid>
+    </Border>
+</Window>
