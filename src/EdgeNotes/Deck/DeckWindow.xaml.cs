@@ -9,6 +9,7 @@ using System.Windows.Threading;
 using EdgeNotes.Interop;
 using EdgeNotes.Models;
 using EdgeNotes.Theme;
+using WinForms = System.Windows.Forms;
 
 namespace EdgeNotes.Deck;
 
@@ -42,6 +43,15 @@ public partial class DeckWindow : Window
     private int _dragFrom;
     private int _dragTo;
 
+    // Ctrl+drag moves the whole deck up/down the screen edge.
+    private readonly TranslateTransform _deckShift = new();
+    private bool _movingDeck;
+    private double _moveStartOffset;
+
+    // When the deck is opened from the keyboard (Ctrl+Alt+A / L) the mouse isn't on it,
+    // so it closes by itself after a while unless you move the mouse onto it.
+    private readonly DispatcherTimer _keyboardHoldTimer;
+
     /// <summary>Raised when the "+" button is clicked.</summary>
     public event Action? NewNoteRequested;
 
@@ -54,6 +64,9 @@ public partial class DeckWindow : Window
     /// <summary>Raised when a note in the "+N" list is clicked.</summary>
     public event Action<Note>? OverflowNoteClicked;
 
+    /// <summary>Raised after Ctrl+drag moved the deck: new position, 0 = top .. 1 = bottom.</summary>
+    public event Action<double>? DeckMoved;
+
     public DeckWindow(AppSettings settings)
     {
         InitializeComponent();
@@ -61,11 +74,8 @@ public partial class DeckWindow : Window
 
         Rail.Background = Palette.Rail;
         ChipText.FontFamily = AppFonts.Sans;
-        Overflow.NotePicked += note =>
-        {
-            Overflow.Hide();
-            OverflowNoteClicked?.Invoke(note);
-        };
+        DeckArea.RenderTransform = _deckShift;
+        ApplyTheme();
 
         _collapseTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         _collapseTimer.Tick += (_, _) => CollapseIfMouseGone();
@@ -73,9 +83,17 @@ public partial class DeckWindow : Window
         _peekTimer = new DispatcherTimer();
         _peekTimer.Tick += (_, _) => ShowPending();
 
+        _keyboardHoldTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+        _keyboardHoldTimer.Tick += (_, _) =>
+        {
+            _keyboardHoldTimer.Stop();
+            CollapseIfMouseGone();
+        };
+
         // Re-glue to the edge when the screen layout or taskbar changes.
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnScreenChanged;
         SystemParameters.StaticPropertyChanged += OnSystemParameterChanged;
+        Root.SizeChanged += (_, _) => ApplyVerticalOffset();
 
         ApplySide();
     }
@@ -87,7 +105,20 @@ public partial class DeckWindow : Window
         // No taskbar button, no Alt+Tab entry, and clicking doesn't steal focus.
         var hwnd = new WindowInteropHelper(this).Handle;
         NativeMethods.MakeToolWindow(hwnd, noActivate: true);
+
+        // Now that the window exists, place it precisely (handles per-monitor scaling).
+        PositionOnScreen();
     }
+
+    /// <summary>Colors that differ between light and dark theme.</summary>
+    public void ApplyTheme()
+    {
+        PlusButton.Background = Palette.PlusBackground;
+        PlusGlyph.Stroke = Palette.PlusInk;
+    }
+
+    /// <summary>The Windows device name of the screen the deck is on (for the fullscreen check).</summary>
+    public string CurrentMonitor => FindScreen().DeviceName;
 
     // ================================================================ tabs
 
@@ -130,8 +161,12 @@ public partial class DeckWindow : Window
         OverflowChip.Visibility = _hidden.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         ChipText.Text = $"+{_hidden.Count}";
         EmptyPill.Visibility = visible.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (_hidden.Count == 0) Overflow.Hide();
-        else if (Overflow.IsShown) ShowOverflow();
+        if (Overflow.CurrentList == MoreNotesTitle)
+        {
+            if (_hidden.Count == 0) Overflow.Hide();
+            else ShowOverflow();
+        }
+        ApplyVerticalOffset();   // the deck's height may have changed
 
         // If the peeked note is gone, put the card away; otherwise refresh it.
         if (Card.Note is { } peeked)
@@ -181,16 +216,94 @@ public partial class DeckWindow : Window
         PositionOnScreen();
     }
 
+    /// <summary>The chosen screen, or the main screen if it isn't connected right now.</summary>
+    private WinForms.Screen FindScreen() =>
+        WinForms.Screen.AllScreens.FirstOrDefault(s =>
+            string.Equals(s.DeviceName, _settings.Monitor, StringComparison.OrdinalIgnoreCase))
+        ?? WinForms.Screen.PrimaryScreen
+        ?? WinForms.Screen.AllScreens[0];
+
     /// <summary>
-    /// Places the window against the chosen edge of the primary screen's work area
-    /// (the screen minus the taskbar). Multi-monitor choice comes in Phase 5.
+    /// Places the window against the chosen edge of the chosen screen's work area
+    /// (the screen minus the taskbar), full height. Works in real pixels because
+    /// each monitor can have its own scaling (100%, 150%...).
     /// </summary>
-    private void PositionOnScreen()
+    public void PositionOnScreen()
     {
-        Rect area = SystemParameters.WorkArea;
-        Height = area.Height;
-        Top = area.Top;
-        Left = _settings.Side == DeckSide.Left ? area.Left : area.Right - Width;
+        var work = FindScreen().WorkingArea;   // real pixels
+        double scale = NativeMethods.ScaleAt(work.Left + work.Width / 2, work.Top + work.Height / 2);
+        int width = (int)Math.Round(Width * scale);
+        int x = _settings.Side == DeckSide.Left ? work.Left : work.Right - width;
+
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero)
+        {
+            // Window not created yet: a close-enough first placement in WPF units.
+            Left = x / scale;
+            Top = work.Top / scale;
+            Height = work.Height / scale;
+            return;
+        }
+
+        // First move onto the screen (WPF then adapts to that screen's scaling),
+        // then set the exact size and position.
+        NativeMethods.MoveWindowPixels(hwnd, x, work.Top, width, work.Height);
+        Height = work.Height / scale;
+        NativeMethods.MoveWindowPixels(hwnd, x, work.Top, width, work.Height);
+        ApplyVerticalOffset();
+    }
+
+    // ================================================================ vertical position
+
+    /// <summary>
+    /// Shifts the deck up/down from the middle according to settings (0 = top, 1 = bottom),
+    /// never so far that the open deck would run off the screen.
+    /// </summary>
+    private void ApplyVerticalOffset()
+    {
+        double height = Root.ActualHeight;
+        if (height <= 0) return;
+        _deckShift.Y = ClampOffset((_settings.VerticalPosition - 0.5) * height);
+    }
+
+    private double ClampOffset(double offset)
+    {
+        double room = Math.Max(0, (Root.ActualHeight - ExpandedAreaHeight()) / 2 - 8);
+        return Math.Clamp(offset, -room, room);
+    }
+
+    /// <summary>Height of the hover area when fully open, including the "+" button below it.</summary>
+    private double ExpandedAreaHeight()
+    {
+        double step = DeckMetrics.TabHeight - DeckMetrics.TabOverlap;
+        double column = _tabs.Count == 0 ? EmptyPill.Height : DeckMetrics.TabHeight + (_tabs.Count - 1) * step;
+        if (_hidden.Count > 0) column += DeckMetrics.ChipGap + DeckMetrics.ChipHeight;
+        return column + DeckArea.Padding.Top + DeckArea.Padding.Bottom + 42;
+    }
+
+    // ================================================================ lists opened from the keyboard
+
+    /// <summary>
+    /// Ctrl+Alt+A / Ctrl+Alt+L: opens the deck and slides out a list of notes,
+    /// even though the mouse isn't on the deck. It closes by itself after a few
+    /// seconds unless you move the mouse onto it.
+    /// </summary>
+    public void OpenList(string title, IReadOnlyList<Note> notes, Func<Note, DateTime> timeOf, Action<Note> onPick, string rowHint)
+    {
+        if (!IsVisible) Show();
+        SetExpanded(true);
+        _peekTimer.Stop();
+        Card.Hide();
+
+        double center = Root.ActualHeight / 2 + _deckShift.Y;
+        Overflow.Show(title, notes, center, Root.ActualHeight, timeOf, note =>
+        {
+            Overflow.Hide();
+            onPick(note);
+        }, rowHint);
+
+        _keyboardHoldTimer.Stop();
+        _keyboardHoldTimer.Start();
     }
 
     // ================================================================ hover logic
@@ -212,7 +325,9 @@ public partial class DeckWindow : Window
     private void CollapseIfMouseGone()
     {
         _collapseTimer.Stop();
-        if (_dragging || DeckArea.IsMouseOver || Card.IsMouseOver || Overflow.IsMouseOver) return;
+        if (_dragging || _movingDeck || DeckArea.IsMouseOver || Card.IsMouseOver || Overflow.IsMouseOver) return;
+        if (_keyboardHoldTimer.IsEnabled) return;   // opened from the keyboard: wait for its timer
+        _keyboardHoldTimer.Stop();
 
         _peekTimer.Stop();
         Card.Hide();
@@ -270,13 +385,19 @@ public partial class DeckWindow : Window
         Card.Show(tab.Note, PeekTop(tab.Index));
     }
 
+    private const string MoreNotesTitle = "More notes";
+
     private void ShowOverflow()
     {
         if (_hidden.Count == 0) return;
         Card.Hide();
         var (stackTop, stackHeight) = ExpandedLayout();
         double chipCenter = stackTop + stackHeight + DeckMetrics.ChipGap + DeckMetrics.ChipHeight / 2;
-        Overflow.Show(_hidden, chipCenter, Root.ActualHeight);
+        Overflow.Show(MoreNotesTitle, _hidden, chipCenter, Root.ActualHeight, n => n.EditedUtc, note =>
+        {
+            Overflow.Hide();
+            OverflowNoteClicked?.Invoke(note);
+        }, "Open (moves it to the top of the deck)");
     }
 
     /// <summary>
@@ -293,7 +414,7 @@ public partial class DeckWindow : Window
         if (_tabs.Count == 0) columnHeight += EmptyPill.Height;
 
         double areaHeight = columnHeight + DeckArea.Padding.Top + DeckArea.Padding.Bottom;
-        double stackTop = (Root.ActualHeight - areaHeight) / 2 + DeckArea.Padding.Top;
+        double stackTop = (Root.ActualHeight - areaHeight) / 2 + DeckArea.Padding.Top + _deckShift.Y;
         return (stackTop, stackHeight);
     }
 
@@ -367,6 +488,17 @@ public partial class DeckWindow : Window
 
         _pressPoint = e.GetPosition(Root);
         _dragging = false;
+
+        // Ctrl + drag = move the whole deck up/down instead of reordering.
+        _movingDeck = Keyboard.Modifiers == ModifierKeys.Control;
+        _moveStartOffset = _deckShift.Y;
+        if (_movingDeck)
+        {
+            _peekTimer.Stop();
+            Card.Hide();
+            Overflow.Hide();
+        }
+
         TabStack.CaptureMouse();
         e.Handled = true;
     }
@@ -376,6 +508,11 @@ public partial class DeckWindow : Window
         if (_pressedTab is null || e.LeftButton != MouseButtonState.Pressed) return;
 
         double dy = e.GetPosition(Root).Y - _pressPoint.Y;
+        if (_movingDeck)
+        {
+            _deckShift.Y = ClampOffset(_moveStartOffset + dy);
+            return;
+        }
         if (!_dragging)
         {
             if (!_expanded || _tabs.Count < 2 || Math.Abs(dy) < DeckMetrics.DragThreshold) return;
@@ -391,16 +528,30 @@ public partial class DeckWindow : Window
         e.Handled = true;
 
         bool wasDragging = _dragging;
+        bool wasMovingDeck = _movingDeck;
         _pressedTab = null;
+        _movingDeck = false;
         TabStack.ReleaseMouseCapture();
 
-        if (wasDragging) FinishDrag();
+        if (wasMovingDeck)
+        {
+            // Save where the deck now sits: 0 = top .. 1 = bottom.
+            double height = Root.ActualHeight;
+            if (height > 0) DeckMoved?.Invoke(Math.Clamp(0.5 + _deckShift.Y / height, 0, 1));
+        }
+        else if (wasDragging) FinishDrag();
         else OpenNote(tab.Note);   // a simple click opens the note
     }
 
     private void TabStack_LostCapture(object sender, MouseEventArgs e)
     {
         // Capture lost mid-drag (e.g. Alt+Tab): put everything back as it was.
+        if (_movingDeck && _pressedTab is not null)
+        {
+            _pressedTab = null;
+            _movingDeck = false;
+            ApplyVerticalOffset();
+        }
         if (_dragging && _pressedTab is not null)
         {
             _pressedTab = null;

@@ -44,6 +44,18 @@ src/EdgeNotes/
 | Ctrl+. | next color |
 | Esc or Ctrl+W | close (always saved) |
 
+## Global shortcuts and settings
+
+| Keys | Does |
+|---|---|
+| Ctrl+Alt+N | new note |
+| Ctrl+Alt+A | open the deck with a list of all notes |
+| Ctrl+Alt+L | open the deck with completed notes (click to restore) |
+| Ctrl + drag a tab | move the deck up/down the screen edge |
+
+Change shortcuts in tray > Settings > Edit settings file (`Documents\EdgeNotes\settings.json`).
+Save the file and EdgeNotes picks up the change straight away. Use `""` to turn a shortcut off.
+
 ## Credits
 
 Handwriting font: [Excalifont](https://plus.excalidraw.com/excalifont) by Excalidraw,
@@ -56,5 +68,5 @@ Converted from the official WOFF2 to TTF so Windows apps can use it.
 - [x] Phase 2 - peek animation, "+" button, JSON save/load
 - [x] Phase 3 - editor card
 - [x] Phase 4 - mark complete/restore, undo delete, reorder, overflow chip
-- [ ] Phase 5 - hotkeys, fullscreen hiding, start with Windows, multi-monitor, themes
+- [x] Phase 5 - hotkeys, fullscreen hiding, start with Windows, multi-monitor, themes
 - [ ] Phase 6 - import/export, backups, polish, single-file .exe

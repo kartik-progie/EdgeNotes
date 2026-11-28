@@ -6,8 +6,34 @@ using WinForms = System.Windows.Forms;
 
 namespace EdgeNotes.Tray;
 
+/// <summary>Everything the tray menu needs to show ticks and labels correctly.</summary>
+internal sealed record TrayState(
+    DeckSide Side,
+    bool DeckVisible,
+    int VisibleTabs,
+    bool HideOverFullscreen,
+    bool StartWithWindows,
+    string? Monitor,
+    AppTheme Theme,
+    string NewNoteShortcut,
+    string AllNotesShortcut,
+    string CompletedShortcut);
+
 /// <summary>
-/// The icon in the Windows tray (next to the clock) and its right-click menu.
+/// The icon in the Windows tray (next to the clock) and its right-click menu:
+///
+///   New note                 Ctrl+Alt+N
+///   All notes                Ctrl+Alt+A
+///   Completed notes        ▸ Ctrl+Alt+L
+///   ──────────
+///   Move deck to right edge
+///   Hide over full screen    ✓
+///   Start with Windows
+///   Settings               ▸ Notes on deck ▸ / Screen ▸ / Theme ▸ / Hide deck /
+///                            Open notes folder / Edit settings file (shortcuts)
+///   ──────────
+///   Quit EdgeNotes
+///
 /// WPF has no tray icon of its own, so this uses the WinForms NotifyIcon.
 /// The class only raises events; App.xaml.cs decides what they do.
 /// </summary>
@@ -15,47 +41,83 @@ internal sealed class TrayIcon : IDisposable
 {
     private readonly WinForms.NotifyIcon _icon;
     private readonly Drawing.Icon _iconImage;
-    private readonly WinForms.ToolStripMenuItem _sideItem;
-    private readonly WinForms.ToolStripMenuItem _deckItem;
+
+    private readonly WinForms.ToolStripMenuItem _newItem;
+    private readonly WinForms.ToolStripMenuItem _allItem;
     private readonly WinForms.ToolStripMenuItem _completedMenu;
+    private readonly WinForms.ToolStripMenuItem _sideItem;
+    private readonly WinForms.ToolStripMenuItem _fullscreenItem;
+    private readonly WinForms.ToolStripMenuItem _startupItem;
     private readonly WinForms.ToolStripMenuItem _visibleMenu;
+    private readonly WinForms.ToolStripMenuItem _screenMenu;
+    private readonly WinForms.ToolStripMenuItem _themeMenu;
+    private readonly WinForms.ToolStripMenuItem _deckItem;
+
+    private TrayState? _state;
 
     public event Action? NewNoteRequested;
+    public event Action? AllNotesRequested;
     public event Action? ToggleSideRequested;
+    public event Action? ToggleFullscreenHideRequested;
+    public event Action? ToggleStartupRequested;
     public event Action? ToggleDeckRequested;
     public event Action? OpenFolderRequested;
+    public event Action? EditSettingsRequested;
     public event Action? QuitRequested;
     public event Action<Note>? RestoreRequested;
     public event Action<Note>? DeleteRequested;
     public event Action<int>? VisibleCountRequested;
+    public event Action<string?>? ScreenRequested;
+    public event Action<AppTheme>? ThemeRequested;
 
     /// <summary>Asked each time the menu opens, to list the completed notes.</summary>
     public Func<IEnumerable<Note>>? GetCompletedNotes { get; set; }
 
     public TrayIcon()
     {
-        _sideItem = new WinForms.ToolStripMenuItem("Move deck to right edge", null, (_, _) => ToggleSideRequested?.Invoke());
-        _deckItem = new WinForms.ToolStripMenuItem("Hide deck", null, (_, _) => ToggleDeckRequested?.Invoke());
+        _newItem = Item("New note", () => NewNoteRequested?.Invoke());
+        _allItem = Item("All notes", () => AllNotesRequested?.Invoke());
         _completedMenu = new WinForms.ToolStripMenuItem("Completed notes");
+        _sideItem = Item("Move deck to right edge", () => ToggleSideRequested?.Invoke());
+        _fullscreenItem = Item("Hide over full screen", () => ToggleFullscreenHideRequested?.Invoke());
+        _startupItem = Item("Start with Windows", () => ToggleStartupRequested?.Invoke());
 
-        // "Visible notes" 3..8: how many tabs the deck shows before the "+N" chip.
+        // ---- Settings submenu
         _visibleMenu = new WinForms.ToolStripMenuItem("Notes on deck");
         for (int count = 3; count <= 8; count++)
         {
             int n = count;
             _visibleMenu.DropDownItems.Add(new WinForms.ToolStripMenuItem(n.ToString(), null, (_, _) => VisibleCountRequested?.Invoke(n)) { Tag = n });
         }
+        _screenMenu = new WinForms.ToolStripMenuItem("Screen");
+        _themeMenu = new WinForms.ToolStripMenuItem("Theme");
+        foreach (var theme in Enum.GetValues<AppTheme>())
+        {
+            string label = theme == AppTheme.System ? "Same as Windows" : theme.ToString();
+            _themeMenu.DropDownItems.Add(new WinForms.ToolStripMenuItem(label, null, (_, _) => ThemeRequested?.Invoke(theme)) { Tag = theme });
+        }
+        _deckItem = Item("Hide deck", () => ToggleDeckRequested?.Invoke());
+
+        var settings = new WinForms.ToolStripMenuItem("Settings");
+        settings.DropDownItems.Add(_visibleMenu);
+        settings.DropDownItems.Add(_screenMenu);
+        settings.DropDownItems.Add(_themeMenu);
+        settings.DropDownItems.Add(_deckItem);
+        settings.DropDownItems.Add(new WinForms.ToolStripSeparator());
+        settings.DropDownItems.Add(Item("Open notes folder", () => OpenFolderRequested?.Invoke()));
+        settings.DropDownItems.Add(Item("Edit settings file (shortcuts)…", () => EditSettingsRequested?.Invoke()));
 
         var menu = new WinForms.ContextMenuStrip();
-        menu.Items.Add(new WinForms.ToolStripMenuItem("New note", null, (_, _) => NewNoteRequested?.Invoke()));
+        menu.Items.Add(_newItem);
+        menu.Items.Add(_allItem);
         menu.Items.Add(_completedMenu);
         menu.Items.Add(new WinForms.ToolStripSeparator());
-        menu.Items.Add(_visibleMenu);
         menu.Items.Add(_sideItem);
-        menu.Items.Add(_deckItem);
-        menu.Items.Add(new WinForms.ToolStripMenuItem("Open notes folder", null, (_, _) => OpenFolderRequested?.Invoke()));
+        menu.Items.Add(_fullscreenItem);
+        menu.Items.Add(_startupItem);
+        menu.Items.Add(settings);
         menu.Items.Add(new WinForms.ToolStripSeparator());
-        menu.Items.Add(new WinForms.ToolStripMenuItem("Quit EdgeNotes", null, (_, _) => QuitRequested?.Invoke()));
+        menu.Items.Add(Item("Quit EdgeNotes", () => QuitRequested?.Invoke()));
 
         _iconImage = CreateIconImage();
         _icon = new WinForms.NotifyIcon
@@ -72,19 +134,40 @@ internal sealed class TrayIcon : IDisposable
             if (e.Button == WinForms.MouseButtons.Left) ToggleDeckRequested?.Invoke();
         };
 
-        // The completed list is rebuilt every time the menu opens, so it's always current.
-        menu.Opening += (_, _) => RebuildCompletedMenu();
+        // Lists that can change (completed notes, connected screens) are rebuilt on every open.
+        menu.Opening += (_, _) =>
+        {
+            RebuildCompletedMenu();
+            RebuildScreenMenu();
+        };
         RebuildCompletedMenu();
     }
 
-    /// <summary>Keeps the menu text in sync with the current state.</summary>
-    public void UpdateState(DeckSide side, bool deckVisible, int visibleTabs)
+    private static WinForms.ToolStripMenuItem Item(string text, Action onClick) =>
+        new(text, null, (_, _) => onClick());
+
+    /// <summary>Keeps ticks, labels and shortcut hints in sync with the current state.</summary>
+    public void UpdateState(TrayState state)
     {
-        _sideItem.Text = side == DeckSide.Left ? "Move deck to right edge" : "Move deck to left edge";
-        _deckItem.Text = deckVisible ? "Hide deck" : "Show deck";
+        _state = state;
+        _sideItem.Text = state.Side == DeckSide.Left ? "Move deck to right edge" : "Move deck to left edge";
+        _deckItem.Text = state.DeckVisible ? "Hide deck" : "Show deck";
+        _fullscreenItem.Checked = state.HideOverFullscreen;
+        _startupItem.Checked = state.StartWithWindows;
+
+        _newItem.ShortcutKeyDisplayString = state.NewNoteShortcut;
+        _allItem.ShortcutKeyDisplayString = state.AllNotesShortcut;
+        _completedMenu.ShortcutKeyDisplayString = state.CompletedShortcut;
+
         foreach (WinForms.ToolStripMenuItem item in _visibleMenu.DropDownItems)
-            item.Checked = item.Tag is int n && n == visibleTabs;
+            item.Checked = item.Tag is int n && n == state.VisibleTabs;
+        foreach (WinForms.ToolStripMenuItem item in _themeMenu.DropDownItems)
+            item.Checked = item.Tag is AppTheme t && t == state.Theme;
     }
+
+    /// <summary>Shows a small Windows notification from the tray icon (used for problems).</summary>
+    public void ShowWarning(string message) =>
+        _icon.ShowBalloonTip(6000, "EdgeNotes", message, WinForms.ToolTipIcon.Warning);
 
     /// <summary>
     /// "Completed notes ▸" lists finished notes; each has "Restore to deck" and
@@ -108,17 +191,37 @@ internal sealed class TrayIcon : IDisposable
             string when = Text.RelativeTime.Short(note.CompletedUtc ?? note.EditedUtc);
 
             var item = new WinForms.ToolStripMenuItem($"{title}   ·   {when}");
-            item.DropDownItems.Add(new WinForms.ToolStripMenuItem("Restore to deck", null, (_, _) => RestoreRequested?.Invoke(note)));
-            item.DropDownItems.Add(new WinForms.ToolStripMenuItem("Delete", null, (_, _) => DeleteRequested?.Invoke(note)));
+            item.DropDownItems.Add(Item("Restore to deck", () => RestoreRequested?.Invoke(note)));
+            item.DropDownItems.Add(Item("Delete", () => DeleteRequested?.Invoke(note)));
             _completedMenu.DropDownItems.Add(item);
         }
         if (notes.Count > 30)
             _completedMenu.DropDownItems.Add(new WinForms.ToolStripMenuItem($"…and {notes.Count - 30} more (oldest)") { Enabled = false });
     }
 
-    /// <summary>Shows a small Windows notification from the tray icon (used for problems).</summary>
-    public void ShowWarning(string message) =>
-        _icon.ShowBalloonTip(6000, "EdgeNotes", message, WinForms.ToolTipIcon.Warning);
+    /// <summary>"Screen ▸" lists the connected screens; the deck's screen is ticked.</summary>
+    private void RebuildScreenMenu()
+    {
+        _screenMenu.DropDownItems.Clear();
+        var screens = WinForms.Screen.AllScreens;
+        bool chosenConnected = screens.Any(s => string.Equals(s.DeviceName, _state?.Monitor, StringComparison.OrdinalIgnoreCase));
+
+        for (int i = 0; i < screens.Length; i++)
+        {
+            var screen = screens[i];
+            string label = $"Screen {i + 1}   {screen.Bounds.Width} × {screen.Bounds.Height}{(screen.Primary ? "   (main)" : "")}";
+            bool isCurrent = chosenConnected
+                ? string.Equals(screen.DeviceName, _state?.Monitor, StringComparison.OrdinalIgnoreCase)
+                : screen.Primary;
+
+            // The main screen is saved as "no choice", so it keeps working if screens are renumbered.
+            string? device = screen.Primary ? null : screen.DeviceName;
+            _screenMenu.DropDownItems.Add(new WinForms.ToolStripMenuItem(label, null, (_, _) => ScreenRequested?.Invoke(device))
+            {
+                Checked = isCurrent,
+            });
+        }
+    }
 
     /// <summary>
     /// Draws the tray icon in code: three pastel pills side by side,

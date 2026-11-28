@@ -93,6 +93,13 @@ internal static class SelfTest
             report.AppendLine($"{(ok ? "PASS" : "FAIL")}  store: {name}{(ok ? "" : "  -> " + detail)}");
         }
 
+        // ---- Phase 5: shortcuts and settings.json
+        foreach (var (name, ok, detail) in SettingsChecks())
+        {
+            if (!ok) failures++;
+            report.AppendLine($"{(ok ? "PASS" : "FAIL")}  settings: {name}{(ok ? "" : "  -> " + detail)}");
+        }
+
         report.AppendLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");
         File.WriteAllText(resultFile, report.ToString());
         return failures == 0 ? 0 : 1;
@@ -172,6 +179,70 @@ internal static class SelfTest
         catch (Exception ex)
         {
             results.Add(("store", false, ex.Message));
+        }
+        finally
+        {
+            try { Directory.Delete(folder, recursive: true); } catch (IOException) { }
+        }
+        return results;
+    }
+
+    private static List<(string Name, bool Ok, string Detail)> SettingsChecks()
+    {
+        var results = new List<(string, bool, string)>();
+
+        // Shortcut text parsing.
+        (string Text, bool Valid)[] gestures =
+        [
+            ("Ctrl+Alt+N", true), ("ctrl + alt + a", true), ("Ctrl+Shift+F2", true), ("Win+Alt+5", true),
+            ("Alt+.", true), ("N", false), ("Shift+N", false), ("Ctrl+Banana", false), ("", false), ("Ctrl+", false),
+        ];
+        foreach (var (text, valid) in gestures)
+        {
+            bool parsed = Services.HotkeyService.TryParse(text, out _, out _);
+            results.Add(($"shortcut \"{text}\" valid={valid}", parsed == valid, $"parsed={parsed}"));
+        }
+
+        string folder = Path.Combine(Path.GetTempPath(), "EdgeNotes-selftest-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new Services.SettingsStore(folder);
+
+            // Missing file -> defaults, and the file is created.
+            var first = store.Load(out _);
+            results.Add(("missing file gives defaults", first is { Side: Models.DeckSide.Left, MaxVisibleTabs: 8 } &&
+                         File.Exists(store.FilePath), "defaults not created"));
+
+            // Save -> load round trip.
+            var custom = new Models.AppSettings
+            {
+                Side = Models.DeckSide.Right, MaxVisibleTabs = 5, VerticalPosition = 0.3,
+                Theme = Models.AppTheme.Dark, HideOverFullscreen = false, HotkeyNewNote = "Ctrl+Shift+N",
+            };
+            store.Save(custom);
+            var back = store.Load(out _);
+            bool same = back is not null && back.Side == custom.Side && back.MaxVisibleTabs == 5 &&
+                        Math.Abs(back.VerticalPosition - 0.3) < 1e-9 && back.Theme == Models.AppTheme.Dark &&
+                        !back.HideOverFullscreen && back.HotkeyNewNote == "Ctrl+Shift+N";
+            results.Add(("save + reload", same, "values changed"));
+
+            // A broken hand edit is reported and the file is left untouched.
+            string broken = "{ \"side\": \"right\", oops }";
+            File.WriteAllText(store.FilePath, broken);
+            var bad = store.Load(out string? error);
+            results.Add(("broken file reported, not overwritten",
+                         bad is null && error is not null && File.ReadAllText(store.FilePath) == broken, error ?? "no error"));
+
+            // Out-of-range values are fixed.
+            File.WriteAllText(store.FilePath, "{ \"maxVisibleTabs\": 50, \"verticalPosition\": -3, \"monitor\": \"  \" }");
+            var fixedUp = store.Load(out _);
+            results.Add(("out-of-range values fixed",
+                         fixedUp is { MaxVisibleTabs: 8, VerticalPosition: 0, Monitor: null }, "not normalized"));
+            store.Dispose();
+        }
+        catch (Exception ex)
+        {
+            results.Add(("settings", false, ex.Message));
         }
         finally
         {

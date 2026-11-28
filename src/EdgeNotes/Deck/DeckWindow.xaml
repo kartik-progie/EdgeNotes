@@ -118,7 +118,8 @@
                     <Border.Effect>
                         <DropShadowEffect BlurRadius="8" ShadowDepth="1" Direction="270" Opacity="0.3" />
                     </Border.Effect>
-                    <Path Data="M0,6 H12 M6,0 V12"
+                    <Path x:Name="PlusGlyph"
+                          Data="M0,6 H12 M6,0 V12"
                           Stroke="#4A463F" StrokeThickness="1.7"
                           StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                           HorizontalAlignment="Center" VerticalAlignment="Center" />

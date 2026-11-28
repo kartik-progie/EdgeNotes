@@ -308,11 +308,18 @@ public partial class EditorWindow : Window
         SetColor(all[((int)Note.Color + 1) % all.Length]);
     }
 
+    /// <summary>Re-applies colors after Windows switches between light and dark.</summary>
+    public void ApplyTheme() => ApplyColor();
+
     private void ApplyColor()
     {
         Background = Palette.PaperBrush(Note.Color);
         foreach (var dot in _colorDots)
-            dot.BorderBrush = (NoteColor)dot.Tag == Note.Color ? Palette.Ink : Brushes.Transparent;
+        {
+            var color = (NoteColor)dot.Tag;
+            dot.BorderBrush = color == Note.Color ? Palette.Ink : Brushes.Transparent;
+            if (dot.Child is Ellipse swatch) swatch.Fill = Palette.PaperBrush(color);
+        }
 
         var hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd != IntPtr.Zero) NativeMethods.SetBorderColor(hwnd, Palette.Paper(Note.Color));

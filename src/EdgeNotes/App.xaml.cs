@@ -1,17 +1,21 @@
 using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using EdgeNotes.Deck;
 using EdgeNotes.Editor;
 using EdgeNotes.Models;
 using EdgeNotes.Services;
+using EdgeNotes.Theme;
 using EdgeNotes.Tray;
+using Microsoft.Win32;
 
 namespace EdgeNotes;
 
 /// <summary>
-/// Entry point. Makes sure only one EdgeNotes runs, loads notes.json, then
-/// creates the deck (the tabs on the screen edge) and the tray icon, and
-/// connects them to the note editor windows.
+/// Entry point. Makes sure only one EdgeNotes runs, loads notes.json and
+/// settings.json, then creates the deck (the tabs on the screen edge), the tray
+/// icon, global shortcuts and the full-screen watcher, and connects them all to
+/// the note editor windows.
 /// </summary>
 public partial class App : Application
 {
@@ -19,10 +23,21 @@ public partial class App : Application
     private bool _ownsMutex;
 
     private readonly AppSettings _settings = new();
+    private SettingsStore? _settingsStore;
     private NoteStore? _store;
     private DeckWindow? _deck;
     private TrayIcon? _tray;
     private UndoToast? _toast;
+    private HotkeyService? _hotkeys;
+    private FullscreenWatcher? _fullscreen;
+
+    // The deck is shown when you want it (tray "Hide deck" / left-click) AND no
+    // full-screen app is in front.
+    private bool _deckWanted = true;
+    private bool _fullscreenActive;
+
+    // What the tray shows next to each shortcut ("Ctrl+Alt+N", or "... (in use)").
+    private string _newNoteShortcut = "", _allNotesShortcut = "", _completedShortcut = "";
 
     /// <summary>Open editor windows, one per note at most.</summary>
     private readonly Dictionary<Guid, EditorWindow> _editors = [];
@@ -48,9 +63,19 @@ public partial class App : Application
             return;
         }
 
+        // ---- data
         _store = new NoteStore();
         _store.Load();
 
+        _settingsStore = new SettingsStore(_store.Folder);
+        string? settingsError = null;
+        if (_settingsStore.Load(out settingsError) is { } loaded) _settings.CopyFrom(loaded);
+        _settingsStore.ChangedOnDisk += ReloadSettingsFile;
+        _settingsStore.StartWatching();
+
+        ApplyTheme(force: true);
+
+        // ---- deck
         _deck = new DeckWindow(_settings);
         _deck.ShowNotes(_store.Notes);
         _deck.NewNoteRequested += CreateNote;
@@ -67,29 +92,72 @@ public partial class App : Application
             _deck.ShowNotes(_store.Notes);
             OpenEditor(note);
         };
+        _deck.DeckMoved += position =>
+        {
+            _settings.VerticalPosition = position;
+            SaveSettings();
+        };
         _deck.Show();
 
         _toast = new UndoToast();
 
+        // ---- tray
         _tray = new TrayIcon();
         _tray.NewNoteRequested += CreateNote;
-        _tray.ToggleSideRequested += OnToggleSide;
-        _tray.ToggleDeckRequested += OnToggleDeck;
-        _tray.OpenFolderRequested += OpenNotesFolder;
-        _tray.QuitRequested += Quit;
+        _tray.AllNotesRequested += ShowAllNotes;
         _tray.GetCompletedNotes = () => _store.CompletedNotes;
         _tray.RestoreRequested += Restore;
         _tray.DeleteRequested += DeleteNote;
+        _tray.ToggleSideRequested += OnToggleSide;
+        _tray.ToggleFullscreenHideRequested += OnToggleFullscreenHide;
+        _tray.ToggleStartupRequested += OnToggleStartup;
+        _tray.ToggleDeckRequested += OnToggleDeck;
         _tray.VisibleCountRequested += count =>
         {
             _settings.MaxVisibleTabs = count;
+            SaveSettings();
             _deck.ShowNotes(_store.Notes);
             RefreshTray();
         };
-        RefreshTray();
+        _tray.ScreenRequested += device =>
+        {
+            _settings.Monitor = device;
+            SaveSettings();
+            _deck.ApplySide();
+            UpdateFullscreenWatcher();
+            RefreshTray();
+        };
+        _tray.ThemeRequested += theme =>
+        {
+            _settings.Theme = theme;
+            SaveSettings();
+            ApplyTheme();
+            RefreshTray();
+        };
+        _tray.OpenFolderRequested += OpenNotesFolder;
+        _tray.EditSettingsRequested += EditSettingsFile;
+        _tray.QuitRequested += Quit;
 
         _store.SaveFailed += message => _tray.ShowWarning(message);
         if (_store.LoadMessage is { } loadMessage) _tray.ShowWarning(loadMessage);
+        if (settingsError is not null) _tray.ShowWarning(settingsError);
+
+        // ---- shortcuts, full-screen watcher, startup entry
+        _hotkeys = new HotkeyService();
+        RegisterHotkeys();
+
+        _fullscreen = new FullscreenWatcher();
+        _fullscreen.Changed += isFullscreen =>
+        {
+            _fullscreenActive = isFullscreen;
+            UpdateDeckVisibility();
+        };
+        UpdateFullscreenWatcher();
+
+        StartupService.RefreshPathIfEnabled();
+        SystemEvents.UserPreferenceChanged += OnWindowsPreferenceChanged;
+
+        RefreshTray();
 
         // Save immediately if Windows is shutting down or you sign out.
         SessionEnding += (_, _) => SaveEverything();
@@ -97,16 +165,31 @@ public partial class App : Application
 
     // ================================================================ notes
 
-    /// <summary>"+" button or tray "New note": add a note and open it, cursor in the title.</summary>
+    /// <summary>"+" button, tray or Ctrl+Alt+N: add a note and open it, cursor in the title.</summary>
     private void CreateNote()
     {
         if (_store is null || _deck is null) return;
 
         var note = _store.CreateNote();
-        if (!_deck.IsVisible) _deck.Show();
+        _deckWanted = true;
+        UpdateDeckVisibility();
         _deck.ShowNotes(_store.Notes);
-        RefreshTray();
         OpenEditor(note, focusTitle: true);
+    }
+
+    /// <summary>Tray or Ctrl+Alt+A: open the deck with a list of every note.</summary>
+    private void ShowAllNotes()
+    {
+        if (_store is null || _deck is null) return;
+        _deck.OpenList("All notes", _store.ActiveNotes.ToList(), n => n.EditedUtc, note => OpenEditor(note), "Open");
+    }
+
+    /// <summary>Ctrl+Alt+L: open the deck with the completed notes; click one to put it back.</summary>
+    private void ShowCompletedNotes()
+    {
+        if (_store is null || _deck is null) return;
+        _deck.OpenList("Completed notes", _store.CompletedNotes.ToList(), n => n.CompletedUtc ?? n.EditedUtc,
+                       Restore, "Put it back on the deck");
     }
 
     /// <summary>Opens a note's editor, or brings it to the front if it's already open.</summary>
@@ -164,7 +247,7 @@ public partial class App : Application
         }, _settings.Side);
     }
 
-    /// <summary>Tray > Completed notes > Restore: back onto the deck, at the top.</summary>
+    /// <summary>Completed notes > Restore: back onto the deck, at the top.</summary>
     private void Restore(Note note)
     {
         if (_store is null || _deck is null) return;
@@ -172,9 +255,9 @@ public partial class App : Application
         note.IsArchived = false;
         note.CompletedUtc = null;
         _store.MoveToTop(note);
-        if (!_deck.IsVisible) _deck.Show();
+        _deckWanted = true;
+        UpdateDeckVisibility();
         _deck.ShowNotes(_store.Notes);
-        RefreshTray();
     }
 
     /// <summary>
@@ -201,12 +284,114 @@ public partial class App : Application
         if (_editors.TryGetValue(note.Id, out var editor)) editor.Close();
     }
 
+    // ================================================================ settings
+
+    private void SaveSettings() => _settingsStore?.Save(_settings);
+
+    /// <summary>You saved settings.json yourself (e.g. new shortcuts): apply it all.</summary>
+    private void ReloadSettingsFile()
+    {
+        if (_settingsStore is null || _deck is null || _store is null) return;
+
+        var loaded = _settingsStore.Load(out string? error);
+        if (loaded is null)
+        {
+            if (error is not null) _tray?.ShowWarning(error);
+            return;
+        }
+
+        _settings.CopyFrom(loaded);
+        ApplyTheme();
+        _deck.ApplySide();
+        _deck.ShowNotes(_store.Notes);
+        RegisterHotkeys();
+        UpdateFullscreenWatcher();
+        RefreshTray();
+    }
+
+    /// <summary>Tray > Settings > Edit settings file: opens settings.json in Notepad.</summary>
+    private void EditSettingsFile()
+    {
+        if (_settingsStore is null) return;
+        if (!File.Exists(_settingsStore.FilePath)) SaveSettings();
+        Process.Start(new ProcessStartInfo("notepad.exe", $"\"{_settingsStore.FilePath}\"") { UseShellExecute = true });
+    }
+
+    /// <summary>
+    /// (Re)registers the three global shortcuts. One that's already used by another
+    /// program is skipped quietly; the tray shows "(in use)" next to it.
+    /// </summary>
+    private void RegisterHotkeys()
+    {
+        if (_hotkeys is null) return;
+        _hotkeys.UnregisterAll();
+        _newNoteShortcut = Register(_settings.HotkeyNewNote, CreateNote);
+        _allNotesShortcut = Register(_settings.HotkeyAllNotes, ShowAllNotes);
+        _completedShortcut = Register(_settings.HotkeyCompleted, ShowCompletedNotes);
+    }
+
+    private string Register(string gesture, Action action)
+    {
+        if (string.IsNullOrWhiteSpace(gesture)) return "";
+        if (!HotkeyService.TryParse(gesture, out _, out _)) return $"{gesture} (not valid)";
+        return _hotkeys!.Register(gesture, action) ? gesture : $"{gesture} (in use)";
+    }
+
+    // ================================================================ theme
+
+    /// <summary>Picks light or dark (from settings or Windows) and recolors everything.</summary>
+    private void ApplyTheme(bool force = false)
+    {
+        bool dark = _settings.Theme switch
+        {
+            AppTheme.Dark => true,
+            AppTheme.Light => false,
+            _ => Palette.WindowsUsesDarkMode(),
+        };
+        if (!force && dark == Palette.IsDark) return;
+
+        Palette.ApplyTheme(dark);
+        if (_deck is not null && _store is not null)
+        {
+            _deck.ApplyTheme();
+            _deck.ShowNotes(_store.Notes);
+        }
+        foreach (var editor in _editors.Values) editor.ApplyTheme();
+    }
+
+    private void OnWindowsPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
+    {
+        // Raised on a background thread when Windows settings change (e.g. light/dark mode).
+        if (e.Category == UserPreferenceCategory.General)
+            Dispatcher.BeginInvoke(() => ApplyTheme());
+    }
+
+    // ================================================================ deck visibility
+
+    private void UpdateDeckVisibility()
+    {
+        if (_deck is null) return;
+        bool show = _deckWanted && !_fullscreenActive;
+        if (show && !_deck.IsVisible) _deck.Show();
+        else if (!show && _deck.IsVisible) _deck.Hide();
+        RefreshTray();
+    }
+
+    private void UpdateFullscreenWatcher()
+    {
+        if (_fullscreen is null || _deck is null) return;
+        _fullscreen.WatchedMonitor = _deck.CurrentMonitor;
+        _fullscreen.Enabled = _settings.HideOverFullscreen;
+        _fullscreen.Check();
+    }
+
     // ================================================================ tray actions
 
     /// <summary>Tray: "Move deck to the other edge".</summary>
     private void OnToggleSide()
     {
         _settings.Side = _settings.Side == DeckSide.Left ? DeckSide.Right : DeckSide.Left;
+        SaveSettings();
         _deck?.ApplySide();
         RefreshTray();
     }
@@ -214,8 +399,28 @@ public partial class App : Application
     /// <summary>Tray: "Hide deck" / "Show deck" (also a left-click on the tray icon).</summary>
     private void OnToggleDeck()
     {
-        if (_deck is null) return;
-        if (_deck.IsVisible) _deck.Hide(); else _deck.Show();
+        _deckWanted = !_deckWanted;
+        UpdateDeckVisibility();
+    }
+
+    private void OnToggleFullscreenHide()
+    {
+        _settings.HideOverFullscreen = !_settings.HideOverFullscreen;
+        SaveSettings();
+        UpdateFullscreenWatcher();
+        RefreshTray();
+    }
+
+    private void OnToggleStartup()
+    {
+        try
+        {
+            StartupService.SetEnabled(!StartupService.IsEnabled());
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            _tray?.ShowWarning($"Couldn't change 'Start with Windows': {ex.Message}");
+        }
         RefreshTray();
     }
 
@@ -227,7 +432,17 @@ public partial class App : Application
     }
 
     private void RefreshTray() =>
-        _tray?.UpdateState(_settings.Side, _deck?.IsVisible ?? false, _settings.MaxVisibleTabs);
+        _tray?.UpdateState(new TrayState(
+            _settings.Side,
+            _deckWanted,
+            _settings.MaxVisibleTabs,
+            _settings.HideOverFullscreen,
+            StartupService.IsEnabled(),
+            _settings.Monitor,
+            _settings.Theme,
+            _newNoteShortcut,
+            _allNotesShortcut,
+            _completedShortcut));
 
     // ================================================================ quitting
 
@@ -249,6 +464,11 @@ public partial class App : Application
     {
         // Make sure the latest changes are on disk before quitting.
         _store?.SaveNow();
+
+        SystemEvents.UserPreferenceChanged -= OnWindowsPreferenceChanged;
+        _fullscreen?.Dispose();
+        _hotkeys?.Dispose();
+        _settingsStore?.Dispose();
 
         // Remove the tray icon right away (otherwise a "ghost" icon stays until hovered).
         _tray?.Dispose();
