@@ -121,7 +121,7 @@ public sealed class NoteStore
 
         var note = new Note
         {
-            Title = "New note",
+            Title = "",
             // Pick the next color after the last note so neighbours look different.
             Color = last is null ? NoteColor.Yellow : NextColor(last.Color),
             Order = active.Count == 0 ? 0 : active.Max(n => n.Order) + 1,

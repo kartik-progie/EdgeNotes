@@ -32,4 +32,12 @@
     <Using Remove="System.Drawing" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Excalifont (SIL Open Font License 1.1) is built into the .exe.
+         Converted from the official WOFF2 to TTF, since WPF can't read WOFF2. -->
+    <Resource Include="Assets\Fonts\Excalifont-Regular.ttf" />
+    <!-- The OFL requires the license to travel with the font. -->
+    <None Update="Assets\Fonts\Excalifont-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

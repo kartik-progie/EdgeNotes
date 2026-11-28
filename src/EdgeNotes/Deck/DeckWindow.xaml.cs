@@ -34,6 +34,9 @@ public partial class DeckWindow : Window
     /// <summary>Raised when the "+" button is clicked.</summary>
     public event Action? NewNoteRequested;
 
+    /// <summary>Raised when a tab or the peek card is clicked (open that note).</summary>
+    public event Action<Note>? NoteClicked;
+
     public DeckWindow(AppSettings settings)
     {
         InitializeComponent();
@@ -88,6 +91,7 @@ public partial class DeckWindow : Window
             {
                 tab = new DeckTab(visible[i]);
                 tab.Hovered += OnTabHovered;
+                tab.Clicked += t => OpenNote(t.Note);
                 tab.SetSide(_settings.Side);
             }
 
@@ -232,6 +236,21 @@ public partial class DeckWindow : Window
         PlusButton.IsHitTestVisible = expand;
         PlusButton.BeginAnimation(OpacityProperty,
             new DoubleAnimation(expand ? 1 : 0, TimeSpan.FromMilliseconds(expand ? 220 : 120)));
+    }
+
+    // ================================================================ clicks
+
+    private void Card_Click(object sender, MouseButtonEventArgs e)
+    {
+        if (Card.Note is { } note) OpenNote(note);
+    }
+
+    private void OpenNote(Note note)
+    {
+        // Tuck the card away so it doesn't sit on top of the editor.
+        _peekTimer.Stop();
+        Card.Hide();
+        NoteClicked?.Invoke(note);
     }
 
     // ================================================================ "+" button

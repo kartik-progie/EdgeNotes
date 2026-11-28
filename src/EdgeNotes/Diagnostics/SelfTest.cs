@@ -1,0 +1,130 @@
+#if DEBUG
+using System.IO;
+using System.Text;
+using System.Windows.Documents;
+using EdgeNotes.Editor;
+
+namespace EdgeNotes.Diagnostics;
+
+/// <summary>
+/// Debug-only check that the editor converter doesn't lose or change anything:
+/// note text -> editor document -> note text must come back identical.
+/// Run with:  EdgeNotes.exe --selftest &lt;result-file&gt;
+/// (Not included in Release builds.)
+/// </summary>
+internal static class SelfTest
+{
+    private static readonly (string Name, string Input, string Expected)[] Cases =
+    [
+        ("plain", "Just a line", "Just a line"),
+        ("empty", "", ""),
+        ("checklist", "- [ ] todo\n- [x] done", "- [ ] todo\n- [x] done"),
+        ("bullets nested", "- one\n  - nested\n- two", "- one\n  - nested\n- two"),
+        ("numbered", "1. first\n2. second\n3. third", "1. first\n2. second\n3. third"),
+        ("renumbered", "3. a\n7. b", "1. a\n2. b"),
+        ("formatting", "**bold** and *italic* and <u>under</u> and ~~strike~~",
+                       "**bold** and *italic* and <u>under</u> and ~~strike~~"),
+        ("bold+italic", "***both*** then *just italic*", "***both*** then *just italic*"),
+        ("link", "see [docs](https://example.com/a) now", "see [docs](https://example.com/a) now"),
+        ("escaped dash", "\\- not a list", "\\- not a list"),
+        ("escaped number", "1\\. not numbered", "1\\. not numbered"),
+        ("literal symbols", "a \\* star and \\[x\\] and C\\<3", "a \\* star and \\[x\\] and C\\<3"),
+        ("blank line kept", "line one\n\nline three", "line one\n\nline three"),
+        ("trailing blank dropped", "text\n\n", "text"),
+        ("done + bold", "- [x] **bold done** rest", "- [x] **bold done** rest"),
+        ("mixed", "Shopping\n- [ ] milk\n- [x] eggs\n\nIdeas\n1. *one*\n2. two",
+                  "Shopping\n- [ ] milk\n- [x] eggs\n\nIdeas\n1. *one*\n2. two"),
+    ];
+
+    public static int Run(string resultFile)
+    {
+        var report = new StringBuilder();
+        int failures = 0;
+
+        foreach (var (name, input, expected) in Cases)
+        {
+            var doc = new FlowDocument();
+            NoteDocument.Setup(doc, 18);
+            NoteDocument.Load(doc, input);
+            string output = NoteDocument.Save(doc);
+
+            // Saving twice must be stable too.
+            var doc2 = new FlowDocument();
+            NoteDocument.Load(doc2, output);
+            string output2 = NoteDocument.Save(doc2);
+
+            bool ok = output == expected && output2 == expected;
+            if (!ok) failures++;
+            report.AppendLine($"{(ok ? "PASS" : "FAIL")}  {name}");
+            if (!ok)
+            {
+                report.AppendLine($"      expected: {Show(expected)}");
+                report.AppendLine($"      got:      {Show(output)}");
+                report.AppendLine($"      2nd pass: {Show(output2)}");
+            }
+        }
+
+        // ---- typing scenarios: same helpers the editor uses for SPACE and ENTER
+        (string Name, string Keys, string Expected)[] typing =
+        [
+            ("auto checklist + exit list", "[ ] buy milk⏎call mom⏎⏎after", "- [ ] buy milk\n- [ ] call mom\nafter"),
+            ("auto bullets then numbers", "- a⏎b⏎⏎1. x⏎y", "- a\n- b\n1. x\n2. y"),
+            ("ticked auto checklist", "[x] done already", "- [x] done already"),
+            ("dash inside text stays", "a - b", "a - b"),
+            ("numbers mid-line stay", "call 1. now", "call 1. now"),
+        ];
+        foreach (var (name, keys, expected) in typing)
+        {
+            string output = Type(keys);
+            bool ok = output == expected;
+            if (!ok) failures++;
+            report.AppendLine($"{(ok ? "PASS" : "FAIL")}  typing: {name}");
+            if (!ok)
+            {
+                report.AppendLine($"      expected: {Show(expected)}");
+                report.AppendLine($"      got:      {Show(output)}");
+            }
+        }
+
+        report.AppendLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");
+        File.WriteAllText(resultFile, report.ToString());
+        return failures == 0 ? 0 : 1;
+    }
+
+    /// <summary>
+    /// "Types" into an empty note, always at the end of the current line:
+    /// '⏎' = Enter, ' ' goes through the auto-list check like a real space.
+    /// </summary>
+    private static string Type(string keys)
+    {
+        var doc = new FlowDocument();
+        NoteDocument.Setup(doc, 18);
+        NoteDocument.Load(doc, "");
+        var line = (Paragraph)doc.Blocks.FirstBlock;
+
+        foreach (char key in keys)
+        {
+            // Always type at the very end of the current line.
+            TextPointer caret = line.ContentEnd.GetInsertionPosition(LogicalDirection.Backward);
+
+            if (key == '⏎')
+            {
+                var next = NoteDocument.ListEnter(caret) ?? caret.InsertParagraphBreak();
+                line = next.Paragraph ?? line;
+            }
+            else if (key == ' ' && NoteDocument.TryAutoList(caret) is { } moved)
+            {
+                line = moved.Paragraph ?? line;
+            }
+            else
+            {
+                new TextRange(caret, caret).Text = key.ToString();
+            }
+            NoteDocument.Normalize(doc);
+        }
+        return NoteDocument.Save(doc);
+    }
+
+    private static string Show(string s) => "\"" + s.Replace("\n", "\\n") + "\"";
+}
+#endif

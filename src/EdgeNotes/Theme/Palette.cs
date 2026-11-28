@@ -33,6 +33,9 @@ public static class Palette
     /// <summary>Main dark ink for note text.</summary>
     public static readonly SolidColorBrush Ink = Freeze(new SolidColorBrush(Color.FromRgb(0x2E, 0x2A, 0x24)));
 
+    /// <summary>Faded ink for ticked checklist items.</summary>
+    public static readonly SolidColorBrush DoneInk = Freeze(new SolidColorBrush(Color.FromArgb(0x80, 0x2E, 0x2A, 0x24)));
+
     /// <summary>Text color for links inside notes.</summary>
     public static readonly SolidColorBrush LinkInk = Freeze(new SolidColorBrush(Color.FromRgb(0x2F, 0x5B, 0x9A)));
 

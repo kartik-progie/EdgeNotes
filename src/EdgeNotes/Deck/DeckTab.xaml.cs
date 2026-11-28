@@ -51,6 +51,9 @@ public partial class DeckTab : UserControl
     /// <summary>Raised when the mouse moves onto this tab.</summary>
     public event Action<DeckTab>? Hovered;
 
+    /// <summary>Raised when the tab is clicked (opens the note).</summary>
+    public event Action<DeckTab>? Clicked;
+
     public Note Note { get; }
 
     public DeckTab(Note note)
@@ -73,6 +76,7 @@ public partial class DeckTab : UserControl
             Hovered?.Invoke(this);
         };
         Paper.MouseLeave += (_, _) => SetHover(false);
+        Paper.MouseLeftButtonUp += (_, _) => Clicked?.Invoke(this);
     }
 
     /// <summary>Position in the deck (0 = top). Changing it re-places the tab instantly.</summary>
@@ -91,8 +95,7 @@ public partial class DeckTab : UserControl
     public void Refresh()
     {
         Paper.Background = Palette.PaperBrush(Note.Color);
-        string title = string.IsNullOrWhiteSpace(Note.Title) ? "Untitled" : Note.Title;
-        TitleText.Text = title.ToUpperInvariant();
+        TitleText.Text = Note.DisplayTitle.ToUpperInvariant();
     }
 
     /// <summary>Mirrors the tab for the left or right screen edge.</summary>

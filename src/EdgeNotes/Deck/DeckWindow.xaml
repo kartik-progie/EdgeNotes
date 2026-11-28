@@ -30,7 +30,8 @@
                         VerticalAlignment="Top"
                         HorizontalAlignment="Left"
                         MouseEnter="Zone_MouseEnter"
-                        MouseLeave="Zone_MouseLeave" />
+                        MouseLeave="Zone_MouseLeave"
+                        MouseLeftButtonUp="Card_Click" />
 
         <!--
           Hover zone around the pills. Its background is black at alpha 1/255:

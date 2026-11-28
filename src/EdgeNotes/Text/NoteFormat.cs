@@ -44,6 +44,13 @@ public static partial class NoteFormat
     [GeneratedRegex(@"\G\[(?<text>[^\]]+)\]\((?<url>[^)\s]+)\)")]
     private static partial Regex Link();
 
+    /// <summary>Symbols that can be written as "\x" to mean a literal x.</summary>
+    public const string EscapableChars = @"\*~[]()<>-.•";
+
+    /// <summary>A line's text with all formatting marks removed (for titles and previews).</summary>
+    public static string PlainText(string text) =>
+        string.Concat(ParseInline(text).Select(s => s.Text));
+
     /// <summary>Splits a note body into lines and works out what each line is.</summary>
     public static List<NoteLine> ParseLines(string body)
     {
@@ -88,7 +95,7 @@ public static partial class NoteFormat
         {
             char c = text[p];
 
-            if (c == '\\' && p + 1 < text.Length && @"\*~[]()<>".Contains(text[p + 1]))
+            if (c == '\\' && p + 1 < text.Length && EscapableChars.Contains(text[p + 1]))
             {
                 buffer.Append(text[p + 1]);   // escaped symbol: show it as-is
                 p += 2;

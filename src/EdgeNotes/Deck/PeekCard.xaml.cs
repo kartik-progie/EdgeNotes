@@ -146,9 +146,11 @@ public partial class PeekCard : UserControl
         Paper.Background = Palette.PaperBrush(note.Color);
         Strip.Background = Palette.StripBrush(note.Color);
 
-        string title = string.IsNullOrWhiteSpace(note.Title) ? "Untitled" : note.Title;
-        TitleText.Text = title;
-        StripTitle.Text = title.ToUpperInvariant();
+        // No title? Then the first line of text acts as the title, so don't show it twice.
+        bool hasTitle = !string.IsNullOrWhiteSpace(note.Title);
+        TitleText.Text = note.Title.Trim();
+        TitleText.Visibility = hasTitle ? Visibility.Visible : Visibility.Collapsed;
+        StripTitle.Text = note.DisplayTitle.ToUpperInvariant();
         EditedText.Text = "edited " + RelativeTime.Short(note.EditedUtc);
 
         BodyPanel.Children.Clear();

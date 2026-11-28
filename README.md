@@ -15,19 +15,46 @@ dotnet run --project src\EdgeNotes
 
 ```
 src/EdgeNotes/
-  App.xaml(.cs)   startup: single instance, creates deck + tray
-  Deck/           the edge deck (pills -> tabs, hover behaviour)
-  Interop/        small Win32 helpers (no taskbar / Alt+Tab)
+  App.xaml(.cs)   startup: single instance, creates deck + tray, opens editors
+  Assets/Fonts/   Excalifont (SIL Open Font License 1.1) + its license
+  Deck/           the edge deck (pills -> tabs, hover, peek card, "+")
+  Editor/         note editor window + rich text <-> note text converter
+  Diagnostics/    debug-only self-test (EdgeNotes.exe --selftest <file>)
+  Interop/        small Win32 helpers (no taskbar / Alt+Tab, rounded corners)
   Models/         Note, AppSettings
-  Theme/          pastel paper colors
+  Services/       NoteStore: notes.json load/save
+  Text/           note text format parser, "edited 3d" helper
+  Theme/          pastel paper colors, fonts, app icon
   Tray/           tray icon + menu
 ```
+
+## Editor shortcuts
+
+| Keys | Does |
+|---|---|
+| `- ` / `* ` at line start | bullet list |
+| `1. ` at line start | numbered list |
+| `[ ] ` at line start | checklist |
+| Enter on an empty list line | ends the list |
+| Tab / Shift+Tab | indent / outdent a list line |
+| Ctrl+Enter | tick / untick the checklist line |
+| Ctrl+B / Ctrl+I / Ctrl+U | bold / italic / underline |
+| Ctrl+Shift+X | strikethrough |
+| Ctrl+K | add / edit link (Ctrl+click opens it) |
+| Ctrl+. | next color |
+| Esc or Ctrl+W | close (always saved) |
+
+## Credits
+
+Handwriting font: [Excalifont](https://plus.excalidraw.com/excalifont) by Excalidraw,
+SIL Open Font License 1.1 (see `src/EdgeNotes/Assets/Fonts/Excalifont-LICENSE.txt`).
+Converted from the official WOFF2 to TTF so Windows apps can use it.
 
 ## Progress
 
 - [x] Phase 1 - tray icon + deck on the edge, always on top, no taskbar/Alt+Tab
 - [x] Phase 2 - peek animation, "+" button, JSON save/load
-- [ ] Phase 3 - editor card
+- [x] Phase 3 - editor card
 - [ ] Phase 4 - mark complete/restore, undo delete, reorder, overflow chip
 - [ ] Phase 5 - hotkeys, fullscreen hiding, start with Windows, multi-monitor, themes
 - [ ] Phase 6 - import/export, backups, polish, single-file .exe

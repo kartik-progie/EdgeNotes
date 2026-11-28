@@ -28,6 +28,31 @@ internal static class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool DestroyIcon(IntPtr hIcon);
 
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+    private const int DWMWA_BORDER_COLOR = 34;
+    private const int DWMWCP_ROUND = 2;
+
+    /// <summary>
+    /// Windows 11: rounded corners + a border tinted to match the note's paper.
+    /// On Windows 10 these calls simply do nothing (corners stay square).
+    /// </summary>
+    public static void StyleNoteWindow(IntPtr hwnd, System.Windows.Media.Color border)
+    {
+        int corner = DWMWCP_ROUND;
+        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
+        SetBorderColor(hwnd, border);
+    }
+
+    /// <summary>Windows 11: tints the thin window border (format is 0x00BBGGRR).</summary>
+    public static void SetBorderColor(IntPtr hwnd, System.Windows.Media.Color color)
+    {
+        int value = color.R | (color.G << 8) | (color.B << 16);
+        DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref value, sizeof(int));
+    }
+
     /// <summary>
     /// Hides a window from the taskbar and Alt+Tab, and (optionally) stops it
     /// from taking keyboard focus when clicked.
