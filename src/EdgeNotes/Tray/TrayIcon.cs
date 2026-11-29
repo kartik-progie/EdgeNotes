@@ -138,7 +138,7 @@ internal sealed class TrayIcon : IDisposable
         _icon = new WinForms.NotifyIcon
         {
             Icon = _iconImage,
-            Text = "EdgeNotes 1.0",
+            Text = AppInfo.NameAndVersion,
             ContextMenuStrip = menu,
             Visible = true,
         };

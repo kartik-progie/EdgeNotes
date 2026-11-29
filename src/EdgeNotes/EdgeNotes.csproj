@@ -22,7 +22,8 @@
     <RootNamespace>EdgeNotes</RootNamespace>
     <Product>EdgeNotes</Product>
     <Description>A personal sticky-notes deck on the edge of the screen.</Description>
-    <Version>1.0.0</Version>
+    <!-- The one place to change the version (the tray and error log read it from here). -->
+    <Version>1.1.0</Version>
 
     <!-- The icon Explorer and the taskbar show for EdgeNotes.exe (made by tools\make-icon.ps1). -->
     <ApplicationIcon>Assets\EdgeNotes.ico</ApplicationIcon>

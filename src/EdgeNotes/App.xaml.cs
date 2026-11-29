@@ -612,7 +612,7 @@ public partial class App : Application
 
             // Keep the log small: start over once it passes ~200 KB.
             if (File.Exists(log) && new FileInfo(log).Length > 200_000) File.Delete(log);
-            File.AppendAllText(log, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] EdgeNotes 1.0{Environment.NewLine}{ex}{Environment.NewLine}{Environment.NewLine}");
+            File.AppendAllText(log, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {AppInfo.NameAndVersion}{Environment.NewLine}{ex}{Environment.NewLine}{Environment.NewLine}");
         }
         catch (Exception logError) when (logError is IOException or UnauthorizedAccessException)
         {
