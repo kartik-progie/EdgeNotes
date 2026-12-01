@@ -339,7 +339,34 @@ public partial class DeckWindow : Window
     private void Zone_MouseEnter(object sender, MouseEventArgs e)
     {
         _collapseTimer.Stop();
+        bool wasExpanded = _expanded;
         SetExpanded(true);
+
+        // Open the closest pill's card on the exact same tick as tab expansion
+        // so tabs + card unfold together (Peeky-style), even if the cursor
+        // entered via DeckArea's padding before hitting a pill.
+        if (!wasExpanded && _openTab is null && _tabs.Count > 0 && ReferenceEquals(sender, DeckArea) && !OverflowChip.IsMouseOver)
+        {
+            var hovered = _tabs.FirstOrDefault(t => t.IsMouseOver) ?? ClosestTab(e.GetPosition(TabStack).Y);
+            if (hovered is not null) OpenCard(hovered);
+        }
+    }
+
+    private DeckTab? ClosestTab(double yInStack)
+    {
+        DeckTab? best = null;
+        double bestDist = double.MaxValue;
+        foreach (var tab in _tabs)
+        {
+            double mid = tab.TranslatePoint(new Point(0, tab.ActualHeight / 2), TabStack).Y;
+            double dist = Math.Abs(mid - yInStack);
+            if (dist < bestDist)
+            {
+                bestDist = dist;
+                best = tab;
+            }
+        }
+        return best;
     }
 
     private void Zone_MouseLeave(object sender, MouseEventArgs e)
@@ -449,7 +476,7 @@ public partial class DeckWindow : Window
         if (_openTab is null)
         {
             // Opening the deck (or the first card): right away, together with the tabs.
-            Dispatcher.BeginInvoke(ShowPending, DispatcherPriority.Input);
+            if (_expanded) OpenCard(tab);
         }
         else
         {
@@ -562,10 +589,12 @@ public partial class DeckWindow : Window
         Rail.BeginAnimation(OpacityProperty,
             new DoubleAnimation(expand ? 0 : 1, TimeSpan.FromMilliseconds(expand ? 100 : 220)));
 
-        // "+" fades in with the tabs and is only clickable while visible.
+        // "+" fades in near the end of the open animation once tabs settle at their final Y.
         PlusButton.IsHitTestVisible = expand;
-        PlusButton.BeginAnimation(OpacityProperty,
-            new DoubleAnimation(expand ? 1 : 0, TimeSpan.FromMilliseconds(expand ? 160 : 120)));
+        var plusAnim = expand
+            ? new DoubleAnimation(1, TimeSpan.FromMilliseconds(90)) { BeginTime = TimeSpan.FromMilliseconds(70) }
+            : new DoubleAnimation(0, TimeSpan.FromMilliseconds(120));
+        PlusButton.BeginAnimation(OpacityProperty, plusAnim);
     }
 
     // ================================================================ "+N" chip
