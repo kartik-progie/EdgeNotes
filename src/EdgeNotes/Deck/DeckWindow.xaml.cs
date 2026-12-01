@@ -392,10 +392,12 @@ public partial class DeckWindow : Window
         foreach (var tab in _tabs) tab.Opacity = 0;
         Rail.Opacity = 0;
 
-        var crossfadeDuration = TimeSpan.FromMilliseconds(150);
+        var ghostDuration = TimeSpan.FromMilliseconds(120);
+        var pillDuration = TimeSpan.FromMilliseconds(120);
+        var pillDelay = TimeSpan.FromMilliseconds(45);
         var fadeEase = new QuadraticEase();
 
-        var ghostFade = new DoubleAnimation(0, crossfadeDuration) { EasingFunction = fadeEase };
+        var ghostFade = new DoubleAnimation(0, ghostDuration) { EasingFunction = fadeEase };
         ghostFade.Completed += (_, _) => ClearGhost();
 
         // Start fading only once the snapshot has actually been drawn on screen,
@@ -408,13 +410,21 @@ public partial class DeckWindow : Window
             {
                 if (Ghost.Source is not null)
                 {
-                    // Ghost fades out while pills/rail fade in — a true crossfade.
+                    // Ghost fades out first; pills/rail fade in slightly after so it
+                    // doesn't look like the open card is dropping down into the pills.
                     Ghost.BeginAnimation(OpacityProperty, ghostFade);
-                    var pillFade = new DoubleAnimation(0, 1, crossfadeDuration) { EasingFunction = fadeEase };
+                    var pillFade = new DoubleAnimation(0, 1, pillDuration)
+                    {
+                        BeginTime = pillDelay,
+                        EasingFunction = fadeEase,
+                    };
                     foreach (var tab in _tabs)
                         tab.BeginAnimation(OpacityProperty, pillFade);
-                    Rail.BeginAnimation(OpacityProperty,
-                        new DoubleAnimation(0, 1, crossfadeDuration) { EasingFunction = fadeEase });
+                    Rail.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, pillDuration)
+                    {
+                        BeginTime = pillDelay,
+                        EasingFunction = fadeEase,
+                    });
                 }
             }, DispatcherPriority.Background);
         };
@@ -521,8 +531,17 @@ public partial class DeckWindow : Window
         if (_expanded == expand) return;
         _expanded = expand;
 
-        // Re-opening while the close fade is still running: drop the fading snapshot.
-        if (expand && Ghost.Source is not null) ClearGhost();
+        // Re-opening while the close fade is still running: drop the fading snapshot
+        // and ensure tabs are immediately at full opacity.
+        if (expand)
+        {
+            if (Ghost.Source is not null) ClearGhost();
+            foreach (var tab in _tabs)
+            {
+                tab.BeginAnimation(OpacityProperty, null);
+                tab.Opacity = 1;
+            }
+        }
 
         if (instant)
         {
