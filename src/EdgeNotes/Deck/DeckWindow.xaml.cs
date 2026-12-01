@@ -361,8 +361,8 @@ public partial class DeckWindow : Window
 
     /// <summary>
     /// Closes the deck the way Peeky Notes does: the whole open deck (tabs, card,
-    /// "+", list) quickly fades out as one piece, while the pills are already back
-    /// in place underneath. Done with a snapshot of the open deck that fades away.
+    /// "+", list) quickly fades out as one piece, while the pills and rail smoothly
+    /// fade in underneath — a true crossfade with no bright-pill pop-through.
     /// </summary>
     private void FadeClose()
     {
@@ -382,13 +382,21 @@ public partial class DeckWindow : Window
             Ghost.Opacity = 1;
         }
 
-        // Underneath the snapshot, jump straight back to the resting pills.
+        // Underneath the snapshot, jump straight back to the resting pills — but keep
+        // them invisible so they don't shine through the fading ghost.
         CloseOpenCard(instant: true);
         Overflow.HideNow();
         SetExpanded(false, instant: true);
 
-        var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(110)) { EasingFunction = new QuadraticEase() };
-        fade.Completed += (_, _) => ClearGhost();
+        // Hide pills/rail while the crossfade runs; they'll fade in below.
+        foreach (var tab in _tabs) tab.Opacity = 0;
+        Rail.Opacity = 0;
+
+        var crossfadeDuration = TimeSpan.FromMilliseconds(150);
+        var fadeEase = new QuadraticEase();
+
+        var ghostFade = new DoubleAnimation(0, crossfadeDuration) { EasingFunction = fadeEase };
+        ghostFade.Completed += (_, _) => ClearGhost();
 
         // Start fading only once the snapshot has actually been drawn on screen,
         // otherwise a quick fade could finish before its first frame appears.
@@ -398,7 +406,16 @@ public partial class DeckWindow : Window
             CompositionTarget.Rendering -= startFade;
             Dispatcher.BeginInvoke(() =>
             {
-                if (Ghost.Source is not null) Ghost.BeginAnimation(OpacityProperty, fade);
+                if (Ghost.Source is not null)
+                {
+                    // Ghost fades out while pills/rail fade in — a true crossfade.
+                    Ghost.BeginAnimation(OpacityProperty, ghostFade);
+                    var pillFade = new DoubleAnimation(0, 1, crossfadeDuration) { EasingFunction = fadeEase };
+                    foreach (var tab in _tabs)
+                        tab.BeginAnimation(OpacityProperty, pillFade);
+                    Rail.BeginAnimation(OpacityProperty,
+                        new DoubleAnimation(0, 1, crossfadeDuration) { EasingFunction = fadeEase });
+                }
             }, DispatcherPriority.Background);
         };
         CompositionTarget.Rendering += startFade;
@@ -464,8 +481,17 @@ public partial class DeckWindow : Window
         Overflow.Hide();
         if (_openTab == tab && tab.IsOpen) return;
 
-        _openTab?.CloseCard();
-        tab.OpenCard();
+        if (_openTab is not null && _openTab != tab && _openTab.IsOpen)
+        {
+            // Synchronized swap: close old + open new with matched timing so total height
+            // stays constant and the deck doesn't jump vertically (Peeky behaviour).
+            _openTab.CloseCard();
+            tab.OpenCard();
+        }
+        else
+        {
+            tab.OpenCard();
+        }
         _openTab = tab;
     }
 

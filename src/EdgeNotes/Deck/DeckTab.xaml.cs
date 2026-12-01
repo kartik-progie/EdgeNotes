@@ -51,8 +51,10 @@ internal static class DeckMetrics
     public static readonly TimeSpan ExpandDuration = TimeSpan.FromMilliseconds(150);
     public static readonly TimeSpan CollapseDuration = TimeSpan.FromMilliseconds(170);
     public static readonly TimeSpan StaggerPerTab = TimeSpan.FromMilliseconds(10);
-    public static readonly TimeSpan CardOpenDuration = TimeSpan.FromMilliseconds(160);
-    public static readonly TimeSpan CardCloseDuration = TimeSpan.FromMilliseconds(130);
+    // Card open/close use the same duration so a simultaneous swap keeps total height
+    // constant (no vertical jump, matching Peeky's rock-solid deck position).
+    public static readonly TimeSpan CardOpenDuration = TimeSpan.FromMilliseconds(150);
+    public static readonly TimeSpan CardCloseDuration = TimeSpan.FromMilliseconds(150);
 }
 
 /// <summary>
@@ -205,8 +207,10 @@ public partial class DeckTab : UserControl
         CardHost.Visibility = Visibility.Visible;
 
         double from = Math.Max(CardHost.ActualHeight, Paper.ActualHeight);
+        // Linear easing for height so paired open+close heights sum to a constant
+        // (eliminates the ~37dp vertical jump during card switches).
         CardHost.BeginAnimation(HeightProperty,
-            new DoubleAnimation(from, PeekCard.CardHeight, DeckMetrics.CardOpenDuration) { EasingFunction = Ease });
+            new DoubleAnimation(from, PeekCard.CardHeight, DeckMetrics.CardOpenDuration));
         _card.SlideOut(DeckMetrics.CardOpenDuration);
     }
 
@@ -226,7 +230,8 @@ public partial class DeckTab : UserControl
             return;
         }
 
-        var shrink = new DoubleAnimation(0, DeckMetrics.CardCloseDuration) { EasingFunction = EaseIn };
+        // Linear easing for height (matches OpenCard) so paired swaps stay constant.
+        var shrink = new DoubleAnimation(0, DeckMetrics.CardCloseDuration);
         CardHost.BeginAnimation(HeightProperty, shrink);
         _card.SlideIn(DeckMetrics.CardCloseDuration, () =>
         {
