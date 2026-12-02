@@ -751,7 +751,7 @@ public partial class DeckWindow : Window
             foreach (var tab in _tabs)
             {
                 tab.ResetShift();
-                Panel.SetZIndex(tab, 0);
+                Panel.SetZIndex(tab, tab.RestZIndex);
             }
         }
     }
@@ -794,7 +794,7 @@ public partial class DeckWindow : Window
     private void FinishDrag()
     {
         _dragging = false;
-        foreach (var tab in _tabs) Panel.SetZIndex(tab, 0);
+        foreach (var tab in _tabs) Panel.SetZIndex(tab, tab.RestZIndex);
 
         if (_dragTo == _dragFrom)
         {

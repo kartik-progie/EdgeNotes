@@ -30,9 +30,9 @@ internal static class DeckMetrics
     public const double TabWidth = 30;
     public const double TabBaseWidth = 26;
     public const double TabWidthStep = 2.2;
-    public const double TabHeight = 65;
-    public const double TabOverlap = 3;   // tabs barely overlap (Peeky: ~62 visible each)
-    public const double TabCorner = 15;
+    public const double TabHeight = 70;
+    public const double TabOverlap = 7;   // light overlap matching Peeky (no clipped letters)
+    public const double TabCorner = 11;   // flat edge near screen before curving (not a full semicircle)
 
     public static double TabWidthFor(int index) => TabBaseWidth + Math.Min(index, 4) * TabWidthStep;
 
@@ -119,10 +119,15 @@ public partial class DeckTab : UserControl
         set
         {
             _index = value;
+            Panel.SetZIndex(this, RestZIndex);
+            Strip.Padding = new Thickness(0, 6, 0, 6);
             BeginAnimation(MarginProperty, null);
             Margin = TargetMargin(_expanded);
         }
     }
+
+    /// <summary>Lower tabs sit in front of upper tabs (matching Peeky's stepped stack).</summary>
+    public int RestZIndex => _index;
 
     /// <summary>Re-reads the note's title and colour (after a change).</summary>
     public void Refresh()
@@ -179,7 +184,7 @@ public partial class DeckTab : UserControl
                 CardHost.BeginAnimation(HeightProperty, null);
                 CardHost.Height = 0;
                 CardHost.Visibility = Visibility.Collapsed;
-                Panel.SetZIndex(this, 0);
+                Panel.SetZIndex(this, RestZIndex);
             }
             Paper.CornerRadius = corner;
             Strip.CornerRadius = corner;
@@ -272,7 +277,7 @@ public partial class DeckTab : UserControl
             CardHost.BeginAnimation(HeightProperty, null);
             CardHost.Height = 0;
             CardHost.Visibility = Visibility.Collapsed;
-            Panel.SetZIndex(this, 0);
+            Panel.SetZIndex(this, RestZIndex);
             return;
         }
 
@@ -285,7 +290,7 @@ public partial class DeckTab : UserControl
             CardHost.BeginAnimation(HeightProperty, null);
             CardHost.Height = 0;
             CardHost.Visibility = Visibility.Collapsed;
-            Panel.SetZIndex(this, 0);
+            Panel.SetZIndex(this, RestZIndex);
         };
         CardHost.BeginAnimation(HeightProperty, shrink);
         _card.SlideIn(DeckMetrics.CardCloseDuration, () =>
