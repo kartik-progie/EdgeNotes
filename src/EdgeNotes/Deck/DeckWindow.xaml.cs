@@ -39,6 +39,7 @@ public partial class DeckWindow : Window
 
     private bool _expanded;
     private DeckTab? _openTab;   // the tab whose card is out
+    private int _cardZ;          // monotonic z-index so incoming cards slide over outgoing ones
 
     // Drag-to-reorder state.
     private DeckTab? _pressedTab;
@@ -150,6 +151,7 @@ public partial class DeckWindow : Window
             {
                 tab = new DeckTab(visible[i]);
                 tab.Hovered += OnTabHovered;
+                tab.CardClicked += t => OpenNote(t.Note);
                 tab.SetSide(_settings.Side);
             }
 
@@ -164,7 +166,16 @@ public partial class DeckWindow : Window
         }
 
         // The open card's note was removed / completed: forget it.
-        if (_openTab is not null && !_tabs.Contains(_openTab)) _openTab = null;
+        if (_openTab is not null && !_tabs.Contains(_openTab))
+        {
+            _openTab.CloseCard(instant: true);
+            _openTab = null;
+        }
+        foreach (var oldTab in existing.Values)
+        {
+            if (!_tabs.Contains(oldTab))
+                CardLayer.Children.Remove(oldTab.EnsureCard());
+        }
 
         // "+N" chip and the empty-deck placeholder.
         OverflowChip.Visibility = _hidden.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -378,7 +389,7 @@ public partial class DeckWindow : Window
     private void CollapseIfMouseGone()
     {
         _collapseTimer.Stop();
-        if (_dragging || _movingDeck || DeckArea.IsMouseOver || Overflow.IsMouseOver) return;
+        if (_dragging || _movingDeck || DeckArea.IsMouseOver || CardLayer.IsMouseOver || Overflow.IsMouseOver) return;
         if (_keyboardHoldTimer.IsEnabled) return;   // opened from the keyboard: wait for its timer
         _keyboardHoldTimer.Stop();
 
@@ -512,16 +523,35 @@ public partial class DeckWindow : Window
         if (tab is not null && tab.IsMouseOver) OpenCard(tab);   // only if the mouse is still there
     }
 
-    /// <summary>Pulls out this tab's card; the previously open card slides back into the edge.</summary>
+    /// <summary>Pulls out this tab's card purely horizontally at its fixed Y; the previously open card slides back into the edge.</summary>
     private void OpenCard(DeckTab tab)
     {
         Overflow.Hide();
         if (_openTab == tab && tab.IsOpen) return;
 
+        var card = tab.EnsureCard();
+        if (!CardLayer.Children.Contains(card)) CardLayer.Children.Add(card);
+
+        var (stackTop, _) = ExpandedLayout(withCard: true);
+        double step = DeckMetrics.TabHeight - DeckMetrics.TabOverlap;
+        double cardTop = stackTop + tab.Index * step;
+        double cardLeft = _settings.Side == DeckSide.Left
+            ? 0
+            : (Root.ActualWidth > 0 ? Root.ActualWidth : Width) - PeekCard.CardWidth;
+
+        Canvas.SetLeft(card, cardLeft);
+        Canvas.SetTop(card, cardTop);
+        Panel.SetZIndex(card, ++_cardZ);
+
+        // Immediately clear any older cards still sliding out from an earlier rapid switch
+        // so at most one outgoing card and one incoming card ever animate at once.
+        foreach (var t in _tabs)
+        {
+            if (t != tab && t != _openTab) t.SnapCardVisualClosed();
+        }
+
         if (_openTab is not null && _openTab != tab && _openTab.IsOpen)
         {
-            // Synchronized swap: close old + open new with matched timing so total height
-            // stays constant and the deck doesn't jump vertically (Peeky behaviour).
             _openTab.CloseCard();
             tab.OpenCard();
         }
@@ -793,9 +823,10 @@ public partial class DeckWindow : Window
 
     private void OpenNote(Note note)
     {
-        // Tuck the card away so it doesn't sit beside the editor.
+        // Fade the deck straight back to pills so the other tabs don't jump/re-center
+        // when opening a note into the editor.
         _switchTimer.Stop();
-        CloseOpenCard();
+        FadeClose();
         NoteClicked?.Invoke(note);
     }
 

@@ -119,6 +119,14 @@
         </Border>
 
         <!--
+          Peek cards live in this overlay Canvas at fixed Y coordinates so they always
+          pop out and slide back in purely horizontally (never diagonally).
+        -->
+        <Canvas x:Name="CardLayer"
+                MouseEnter="Zone_MouseEnter"
+                MouseLeave="Zone_MouseLeave" />
+
+        <!--
           Closing: a snapshot of the open deck shown on top, which fades out quickly
           while the real deck is already back to pills underneath (like Peeky Notes).
         -->

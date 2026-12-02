@@ -19,8 +19,7 @@
                 HorizontalAlignment="Left"
                 VerticalAlignment="Top"
                 CornerRadius="5"
-                ClipToBounds="True"
-                Padding="0,5">
+                ClipToBounds="True">
             <Border.Effect>
                 <!-- Very soft shadow so overlapping tabs read as separate paper. Off at rest. -->
                 <DropShadowEffect x:Name="Shadow"
@@ -28,18 +27,40 @@
                                   BlurRadius="6" Opacity="0" />
             </Border.Effect>
 
-            <TextBlock x:Name="TitleText"
-                       HorizontalAlignment="Center"
-                       VerticalAlignment="Center"
-                       FontSize="10.5"
-                       FontWeight="SemiBold"
-                       TextTrimming="CharacterEllipsis"
-                       Opacity="0">
-                <TextBlock.LayoutTransform>
-                    <!-- -90 = reads bottom-to-top (left edge). Right edge uses +90. -->
-                    <RotateTransform x:Name="TitleRotate" Angle="-90" />
-                </TextBlock.LayoutTransform>
-            </TextBlock>
+            <Grid x:Name="TabGrid">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition x:Name="TabCol0" Width="*" />
+                    <ColumnDefinition x:Name="TabCol1" Width="1" />
+                    <ColumnDefinition x:Name="TabCol2" Width="25" />
+                </Grid.ColumnDefinitions>
+
+                <Line x:Name="TabDivider"
+                      Grid.Column="1"
+                      Y1="0" Y2="1"
+                      Stretch="Fill"
+                      StrokeThickness="1"
+                      StrokeDashArray="3.5, 1.5"
+                      Margin="0,7,0,7"
+                      Opacity="0" />
+
+                <Border x:Name="Strip"
+                        Grid.Column="2"
+                        Padding="0,5"
+                        Opacity="0">
+                    <TextBlock x:Name="TitleText"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               FontSize="10.5"
+                               FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis"
+                               Opacity="0">
+                        <TextBlock.LayoutTransform>
+                            <!-- -90 = reads bottom-to-top (left edge). Right edge uses +90. -->
+                            <RotateTransform x:Name="TitleRotate" Angle="-90" />
+                        </TextBlock.LayoutTransform>
+                    </TextBlock>
+                </Border>
+            </Grid>
         </Border>
 
         <Canvas x:Name="CardHost"

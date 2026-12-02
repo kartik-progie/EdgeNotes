@@ -26,11 +26,15 @@ internal static class DeckMetrics
     public const double RailInset = 4;
     public const double RailPadding = 6;  // above the first / below the last pill
 
-    // Deck open: paper tabs touching the edge with fully rounded (stadium) ends.
+    // Deck open: paper tabs touching the edge, stepped wider down the stack (Peeky-style).
     public const double TabWidth = 30;
+    public const double TabBaseWidth = 26;
+    public const double TabWidthStep = 2.2;
     public const double TabHeight = 65;
     public const double TabOverlap = 3;   // tabs barely overlap (Peeky: ~62 visible each)
-    public const double TabCorner = TabWidth / 2;
+    public const double TabCorner = 15;
+
+    public static double TabWidthFor(int index) => TabBaseWidth + Math.Min(index, 4) * TabWidthStep;
 
     // The "+N" chip under the tabs (more notes than fit). At rest it's a tiny grey pill.
     public const double ChipRestWidth = 10;
@@ -51,10 +55,10 @@ internal static class DeckMetrics
     public static readonly TimeSpan ExpandDuration = TimeSpan.FromMilliseconds(150);
     public static readonly TimeSpan CollapseDuration = TimeSpan.FromMilliseconds(170);
     public static readonly TimeSpan StaggerPerTab = TimeSpan.FromMilliseconds(10);
-    // Card open/close use the same duration so a simultaneous swap keeps total height
-    // constant (no vertical jump, matching Peeky's rock-solid deck position).
+    // Opening stays 150 ms; closing is noticeably faster (85 ms) so rapid switches
+    // zip old cards away cleanly without lingering behind the next card.
     public static readonly TimeSpan CardOpenDuration = TimeSpan.FromMilliseconds(150);
-    public static readonly TimeSpan CardCloseDuration = TimeSpan.FromMilliseconds(150);
+    public static readonly TimeSpan CardCloseDuration = TimeSpan.FromMilliseconds(85);
 }
 
 /// <summary>
@@ -66,7 +70,8 @@ public partial class DeckTab : UserControl
     private static readonly IEasingFunction Ease = new CubicEase { EasingMode = EasingMode.EaseOut };
     private static readonly IEasingFunction EaseIn = new CubicEase { EasingMode = EasingMode.EaseIn };
 
-    private readonly SolidColorBrush _paperBrush = new();   // animatable: pill colour <-> tab shade
+    private readonly SolidColorBrush _paperBrush = new();   // light paper (pill at rest + tucked edge)
+    private readonly SolidColorBrush _stripBrush = new();   // deeper shade on the tab's title strip
     private PeekCard? _card;                                // created the first time it's needed
     private int _index;                                     // position in the deck (0 = top)
     private DeckSide _side = DeckSide.Left;
@@ -74,6 +79,9 @@ public partial class DeckTab : UserControl
 
     /// <summary>Raised when the mouse moves onto this tab (or pill).</summary>
     public event Action<DeckTab>? Hovered;
+
+    /// <summary>Raised when this tab's peek card is clicked.</summary>
+    public event Action<DeckTab>? CardClicked;
 
     public Note Note { get; }
 
@@ -89,6 +97,7 @@ public partial class DeckTab : UserControl
         Note = note;
 
         Paper.Background = _paperBrush;
+        Strip.Background = _stripBrush;
         TitleText.Foreground = Palette.LabelInk;
         TitleText.FontFamily = AppFonts.Sans;
         CardHost.Width = PeekCard.CardWidth;
@@ -119,7 +128,10 @@ public partial class DeckTab : UserControl
     public void Refresh()
     {
         _paperBrush.BeginAnimation(SolidColorBrush.ColorProperty, null);
-        _paperBrush.Color = _expanded ? Palette.Deep(Note.Color) : Palette.Paper(Note.Color);
+        _paperBrush.Color = Palette.Paper(Note.Color);
+        _stripBrush.BeginAnimation(SolidColorBrush.ColorProperty, null);
+        _stripBrush.Color = Palette.Deep(Note.Color);
+        TabDivider.Stroke = Palette.DividerBrush(Note.Color);
         TitleText.Text = Tracking.Spaced(Note.DisplayTitle.ToUpperInvariant());
         _card?.Render(Note);
     }
@@ -128,17 +140,23 @@ public partial class DeckTab : UserControl
     public void SetSide(DeckSide side)
     {
         _side = side;
-        var align = side == DeckSide.Left ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        bool left = side == DeckSide.Left;
+        var align = left ? HorizontalAlignment.Left : HorizontalAlignment.Right;
         HorizontalAlignment = align;
         Paper.HorizontalAlignment = align;
         CardHost.HorizontalAlignment = align;
-        TitleRotate.Angle = side == DeckSide.Left ? -90 : 90;
+        TabCol0.Width = left ? new GridLength(1, GridUnitType.Star) : new GridLength(25);
+        TabCol2.Width = left ? new GridLength(25) : new GridLength(1, GridUnitType.Star);
+        Grid.SetColumn(Strip, left ? 2 : 0);
+        TitleRotate.Angle = left ? -90 : 90;
         _card?.SetSide(side);
 
         // Skip the animation: jump straight to the correct place for this side.
         BeginAnimation(MarginProperty, null);
         Margin = TargetMargin(_expanded);
-        Paper.CornerRadius = TargetCorner(_expanded);
+        var corner = TargetCorner(_expanded);
+        Paper.CornerRadius = corner;
+        Strip.CornerRadius = corner;
     }
 
     // ================================================================ pill <-> tab
@@ -151,16 +169,29 @@ public partial class DeckTab : UserControl
     public void Animate(bool expanded, bool instant = false)
     {
         _expanded = expanded;
+        var corner = TargetCorner(expanded);
+        double tabWidth = DeckMetrics.TabWidthFor(_index);
         if (instant)
         {
-            Paper.CornerRadius = TargetCorner(expanded);
-            SetNow(Paper, WidthProperty, expanded ? DeckMetrics.TabWidth : DeckMetrics.PillWidth);
+            if (!expanded)
+            {
+                SnapCardVisualClosed();
+                CardHost.BeginAnimation(HeightProperty, null);
+                CardHost.Height = 0;
+                CardHost.Visibility = Visibility.Collapsed;
+                Panel.SetZIndex(this, 0);
+            }
+            Paper.CornerRadius = corner;
+            Strip.CornerRadius = corner;
+            SetNow(Paper, WidthProperty, expanded ? tabWidth : DeckMetrics.PillWidth);
             SetNow(Paper, HeightProperty, expanded ? DeckMetrics.TabHeight : DeckMetrics.PillHeight);
+            SetNow(Strip, OpacityProperty, expanded ? 1 : 0);
+            SetNow(TabDivider, OpacityProperty, expanded ? 1 : 0);
             SetNow(TitleText, OpacityProperty, expanded ? 1 : 0);
             Shadow.BeginAnimation(DropShadowEffect.OpacityProperty, null);
             Shadow.Opacity = expanded ? 0.12 : 0;
             _paperBrush.BeginAnimation(SolidColorBrush.ColorProperty, null);
-            _paperBrush.Color = expanded ? Palette.Deep(Note.Color) : Palette.Paper(Note.Color);
+            _paperBrush.Color = Palette.Paper(Note.Color);
             BeginAnimation(MarginProperty, null);
             Margin = TargetMargin(expanded);
             return;
@@ -170,16 +201,16 @@ public partial class DeckTab : UserControl
         var duration = (expanded ? DeckMetrics.ExpandDuration : DeckMetrics.CollapseDuration)
                        + DeckMetrics.StaggerPerTab * _index;
 
-        Paper.CornerRadius = TargetCorner(expanded);
+        Paper.CornerRadius = corner;
+        Strip.CornerRadius = corner;
 
-        AnimateTo(Paper, WidthProperty, expanded ? DeckMetrics.TabWidth : DeckMetrics.PillWidth, duration);
+        AnimateTo(Paper, WidthProperty, expanded ? tabWidth : DeckMetrics.PillWidth, duration);
         AnimateTo(Paper, HeightProperty, expanded ? DeckMetrics.TabHeight : DeckMetrics.PillHeight, duration);
-        AnimateTo(TitleText, OpacityProperty, expanded ? 1 : 0, expanded ? duration : TimeSpan.FromMilliseconds(80));
+        var fadeDur = expanded ? duration : TimeSpan.FromMilliseconds(80);
+        AnimateTo(Strip, OpacityProperty, expanded ? 1 : 0, fadeDur);
+        AnimateTo(TabDivider, OpacityProperty, expanded ? 1 : 0, fadeDur);
+        AnimateTo(TitleText, OpacityProperty, expanded ? 1 : 0, fadeDur);
         AnimateTo(Shadow, DropShadowEffect.OpacityProperty, expanded ? 0.12 : 0, duration);
-
-        // Pills are the bright paper colour; open tabs use the deeper shade.
-        var color = expanded ? Palette.Deep(Note.Color) : Palette.Paper(Note.Color);
-        _paperBrush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(color, duration));
 
         var margin = new ThicknessAnimation(TargetMargin(expanded), new Duration(duration)) { EasingFunction = Ease };
         BeginAnimation(MarginProperty, margin);
@@ -187,28 +218,41 @@ public partial class DeckTab : UserControl
 
     // ================================================================ the peek card
 
-    /// <summary>
-    /// Pulls the peek card out of the screen edge in this tab's place. The slot grows
-    /// to the card's height at the same time, pushing the tabs below down.
-    /// </summary>
-    public void OpenCard()
+    /// <summary>Creates (if needed) and returns this tab's peek card.</summary>
+    public PeekCard EnsureCard()
     {
         if (_card is null)
         {
             _card = new PeekCard();
             _card.SetSide(_side);
-            CardHost.Children.Add(_card);
+            _card.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                CardClicked?.Invoke(this);
+            };
         }
+        return _card;
+    }
+
+    /// <summary>
+    /// Pulls the peek card out of the screen edge horizontally at its fixed Y while
+    /// this tab's slot reserves the card's height so the tabs below stay framed around it.
+    /// </summary>
+    public void OpenCard()
+    {
+        EnsureCard();
         if (IsOpen) return;
         IsOpen = true;
 
-        _card.Render(Note);
-        Panel.SetZIndex(this, 50);   // the card lies on top of its neighbours
+        _card!.Render(Note);
+        _card.IsHitTestVisible = true;
+        _card.Visibility = Visibility.Visible;
+        Panel.SetZIndex(this, 50);   // the tab sits above neighbours
         CardHost.Visibility = Visibility.Visible;
 
-        double from = Math.Max(CardHost.ActualHeight, Paper.ActualHeight);
+        double from = Math.Max(CardHost.ActualHeight, DeckMetrics.TabHeight);
         // Linear easing for height so paired open+close heights sum to a constant
-        // (eliminates the ~37dp vertical jump during card switches).
+        // (eliminates vertical jump during card switches).
         CardHost.BeginAnimation(HeightProperty,
             new DoubleAnimation(from, PeekCard.CardHeight, DeckMetrics.CardOpenDuration));
         _card.SlideOut(DeckMetrics.CardOpenDuration);
@@ -219,10 +263,12 @@ public partial class DeckTab : UserControl
     {
         if (!IsOpen || _card is null) return;
         IsOpen = false;
+        _card.IsHitTestVisible = false;
 
         if (instant)
         {
             _card.HideNow();
+            _card.Visibility = Visibility.Collapsed;
             CardHost.BeginAnimation(HeightProperty, null);
             CardHost.Height = 0;
             CardHost.Visibility = Visibility.Collapsed;
@@ -230,15 +276,31 @@ public partial class DeckTab : UserControl
             return;
         }
 
-        // Linear easing for height (matches OpenCard) so paired swaps stay constant.
-        var shrink = new DoubleAnimation(0, DeckMetrics.CardCloseDuration);
+        // Keep CardHost spacer at CardOpenDuration (150 ms) so paired swaps never jiggle
+        // neighboring tabs, while the card itself zips back in faster (CardCloseDuration).
+        var shrink = new DoubleAnimation(DeckMetrics.TabHeight, DeckMetrics.CardOpenDuration);
+        shrink.Completed += (_, _) =>
+        {
+            if (IsOpen) return;
+            CardHost.BeginAnimation(HeightProperty, null);
+            CardHost.Height = 0;
+            CardHost.Visibility = Visibility.Collapsed;
+            Panel.SetZIndex(this, 0);
+        };
         CardHost.BeginAnimation(HeightProperty, shrink);
         _card.SlideIn(DeckMetrics.CardCloseDuration, () =>
         {
             if (IsOpen) return;   // re-opened meanwhile
-            CardHost.Visibility = Visibility.Collapsed;
-            Panel.SetZIndex(this, 0);
+            _card.Visibility = Visibility.Collapsed;
         });
+    }
+
+    /// <summary>Immediately hides any still-closing card visual (used during rapid sweeps).</summary>
+    public void SnapCardVisualClosed()
+    {
+        if (IsOpen || _card is null) return;
+        _card.HideNow();
+        _card.Visibility = Visibility.Collapsed;
     }
 
     // ================================================================ drag-to-reorder helpers
