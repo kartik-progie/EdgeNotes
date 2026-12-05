@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Windows.Media;
 using EdgeNotes.Models;
 using Microsoft.Win32;
@@ -34,8 +35,8 @@ public static class Palette
     private static readonly Dictionary<NoteColor, Color> DeepColors = new()
     {
         [NoteColor.Yellow] = Color.FromRgb(0xF3, 0xD4, 0x77),
-        [NoteColor.Pink]   = Color.FromRgb(0xE9, 0xAE, 0xC4),
-        [NoteColor.Mint]   = Color.FromRgb(0xA0, 0xD3, 0xB8),
+        [NoteColor.Pink]   = Color.FromRgb(0xEE, 0xAE, 0xC6),
+        [NoteColor.Mint]   = Color.FromRgb(0xAA, 0xE3, 0xC0),
         [NoteColor.Blue]   = Color.FromRgb(0xA8, 0xC6, 0xEC),
         [NoteColor.Purple] = Color.FromRgb(0xC6, 0xB4, 0xEA),
         [NoteColor.Orange] = Color.FromRgb(0xF1, 0xBC, 0x88),
@@ -52,32 +53,39 @@ public static class Palette
 
     // ---- inks (the same in both themes, because they sit on pastel paper)
 
-    /// <summary>Main dark ink for note text (kept: warm brown-black).</summary>
-    public static readonly SolidColorBrush Ink = Solid(Color.FromRgb(0x2E, 0x2A, 0x24));
+    /// <summary>Main dark ink for note text (cool charcoal/slate, matched to Peeky).</summary>
+    public static readonly SolidColorBrush Ink = Solid(Color.FromRgb(0x28, 0x2D, 0x35));
 
-    /// <summary>Card titles - Peeky's near-black.</summary>
-    public static readonly SolidColorBrush TitleInk = Solid(Color.FromRgb(0x2A, 0x24, 0x24));
+    /// <summary>Card titles - Peeky's cool charcoal/slate.</summary>
+    public static readonly SolidColorBrush TitleInk = Solid(Color.FromRgb(0x28, 0x2D, 0x35));
 
     /// <summary>Labels on tabs and on the card's title strip: soft slate grey, slightly see-through.</summary>
     public static readonly SolidColorBrush LabelInk = Solid(Color.FromArgb(0xB8, 0x3A, 0x42, 0x48));
 
     /// <summary>The "edited 3d" footer.</summary>
-    public static readonly SolidColorBrush FooterInk = Solid(Color.FromArgb(0x80, 0x2E, 0x2A, 0x24));
+    public static readonly SolidColorBrush FooterInk = Solid(Color.FromRgb(0x6E, 0x74, 0x7C));
 
-    /// <summary>Ticked checklist text: grey, crossed out.</summary>
-    public static readonly SolidColorBrush DoneText = Solid(Color.FromRgb(0x6E, 0x70, 0x64));
+    /// <summary>Ticked checklist text: cool slate grey, crossed out.</summary>
+    public static readonly SolidColorBrush DoneText = Solid(Color.FromRgb(0x6E, 0x74, 0x7C));
 
     /// <summary>The thin ✓ in front of a ticked item.</summary>
-    public static readonly SolidColorBrush TickInk = Solid(Color.FromArgb(0x99, 0x2E, 0x2A, 0x24));
+    public static readonly SolidColorBrush TickInk = Solid(Color.FromRgb(0x6E, 0x74, 0x7C));
 
     /// <summary>Faded ink for ticked items in the editor.</summary>
-    public static readonly SolidColorBrush DoneInk = Solid(Color.FromArgb(0x80, 0x2E, 0x2A, 0x24));
+    public static readonly SolidColorBrush DoneInk = Solid(Color.FromArgb(0x80, 0x28, 0x2D, 0x35));
 
     /// <summary>Older name for <see cref="LabelInk"/>, used by a few small labels.</summary>
     public static readonly SolidColorBrush SoftInk = LabelInk;
 
     /// <summary>Text colour for links inside notes.</summary>
     public static readonly SolidColorBrush LinkInk = Solid(Color.FromRgb(0x2F, 0x5B, 0x9A));
+
+    // ---- underlines (Excalifont's built-in underline metric is 0.005 em, which
+    //      renders as a barely-visible hairline; these use explicit em-scaled pens)
+
+    public static readonly TextDecoration UnderlineInk = MakeUnderline(Ink);
+    public static readonly TextDecoration UnderlineLink = MakeUnderline(LinkInk);
+    public static readonly TextDecoration UnderlineDone = MakeUnderline(DoneText);
 
     /// <summary>The faint capsule behind the pills at rest: a touch lighter than the wallpaper, like Peeky's.</summary>
     public static readonly SolidColorBrush Rail = Solid(Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF));
@@ -139,5 +147,19 @@ public static class Palette
         var brush = new SolidColorBrush(color);
         brush.Freeze();
         return brush;
+    }
+
+    private static TextDecoration MakeUnderline(Brush brush)
+    {
+        var decoration = new TextDecoration
+        {
+            Location = TextDecorationLocation.Underline,
+            Pen = new Pen(brush, 0.085),
+            PenThicknessUnit = TextDecorationUnit.FontRenderingEmSize,
+            PenOffset = 0.10,
+            PenOffsetUnit = TextDecorationUnit.FontRenderingEmSize,
+        };
+        decoration.Freeze();
+        return decoration;
     }
 }

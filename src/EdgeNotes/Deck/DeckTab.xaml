@@ -21,10 +21,12 @@
                 CornerRadius="5"
                 ClipToBounds="True">
             <Border.Effect>
-                <!-- Very soft shadow so overlapping tabs read as separate paper. Off at rest. -->
+                <!-- Very soft shadow so overlapping tabs read as separate paper. Off at rest.
+                     Lower tabs sit in front (higher ZIndex), so Direction=90 casts it UP onto the
+                     tab above - Peeky's subtle junction shading. Open opacity: DeckMetrics.TabShadowOpacity. -->
                 <DropShadowEffect x:Name="Shadow"
                                   Color="Black" Direction="90" ShadowDepth="1"
-                                  BlurRadius="6" Opacity="0" />
+                                  BlurRadius="4" Opacity="0" />
             </Border.Effect>
 
             <Grid x:Name="TabGrid">

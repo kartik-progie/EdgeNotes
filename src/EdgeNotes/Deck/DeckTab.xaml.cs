@@ -33,6 +33,7 @@ internal static class DeckMetrics
     public const double TabHeight = 70;
     public const double TabOverlap = 7;   // light overlap matching Peeky (no clipped letters)
     public const double TabCorner = 11;   // flat edge near screen before curving (not a full semicircle)
+    public const double TabShadowOpacity = 0.09; // soft junction shade where a lower tab overlaps the one above
 
     public static double TabWidthFor(int index) => TabBaseWidth + Math.Min(index, 4) * TabWidthStep;
 
@@ -194,7 +195,7 @@ public partial class DeckTab : UserControl
             SetNow(TabDivider, OpacityProperty, expanded ? 1 : 0);
             SetNow(TitleText, OpacityProperty, expanded ? 1 : 0);
             Shadow.BeginAnimation(DropShadowEffect.OpacityProperty, null);
-            Shadow.Opacity = expanded ? 0.12 : 0;
+            Shadow.Opacity = expanded ? DeckMetrics.TabShadowOpacity : 0;
             _paperBrush.BeginAnimation(SolidColorBrush.ColorProperty, null);
             _paperBrush.Color = Palette.Paper(Note.Color);
             BeginAnimation(MarginProperty, null);
@@ -215,7 +216,7 @@ public partial class DeckTab : UserControl
         AnimateTo(Strip, OpacityProperty, expanded ? 1 : 0, fadeDur);
         AnimateTo(TabDivider, OpacityProperty, expanded ? 1 : 0, fadeDur);
         AnimateTo(TitleText, OpacityProperty, expanded ? 1 : 0, fadeDur);
-        AnimateTo(Shadow, DropShadowEffect.OpacityProperty, expanded ? 0.12 : 0, duration);
+        AnimateTo(Shadow, DropShadowEffect.OpacityProperty, expanded ? DeckMetrics.TabShadowOpacity : 0, duration);
 
         var margin = new ThicknessAnimation(TargetMargin(expanded), new Duration(duration)) { EasingFunction = Ease };
         BeginAnimation(MarginProperty, margin);

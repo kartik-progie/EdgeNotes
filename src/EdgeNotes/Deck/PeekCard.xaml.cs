@@ -185,7 +185,13 @@ public partial class PeekCard : UserControl
         };
 
         var decorations = new TextDecorationCollection();
-        if (span.Underline || span.Link is not null) decorations.Add(TextDecorations.Underline);
+        if (span.Underline || span.Link is not null)
+        {
+            var underline = span.Link is not null ? Palette.UnderlineLink
+                : struckOut ? Palette.UnderlineDone
+                : Palette.UnderlineInk;
+            decorations.Add(underline);
+        }
         if (span.Strike || struckOut) decorations.Add(TextDecorations.Strikethrough);
         if (decorations.Count > 0) run.TextDecorations = decorations;
 

@@ -90,30 +90,39 @@
                 </StackPanel>
 
                 <!--
-                  Round white "+" button below the column. The negative bottom margin
-                  places it under the column without changing the deck's size, so the
-                  deck doesn't jump when the button fades in. Hidden at rest.
+                  Hover bridge + round white "+" button below the column. The negative bottom
+                  margin places it under the column without changing the deck's size, so the
+                  deck doesn't jump when the button fades in. While expanded, PlusZone gets a
+                  #01000000 background so moving diagonally from a tab or peek card toward "+"
+                  never crosses an alpha=0 gap; at rest its background is null (click-through).
                 -->
-                <Border x:Name="PlusButton"
-                        Width="28" Height="28" CornerRadius="14"
-                        HorizontalAlignment="Left"
+                <Border x:Name="PlusZone"
+                        HorizontalAlignment="Stretch"
                         VerticalAlignment="Bottom"
-                        Margin="1,0,0,-46"
-                        Opacity="0"
-                        IsHitTestVisible="False"
-                        ToolTip="New note"
-                        MouseLeftButtonUp="PlusButton_Click">
-                    <Border.RenderTransform>
-                        <ScaleTransform x:Name="PlusScale" CenterX="14" CenterY="14" />
-                    </Border.RenderTransform>
-                    <Border.Effect>
-                        <DropShadowEffect BlurRadius="6" ShadowDepth="1" Direction="270" Opacity="0.2" />
-                    </Border.Effect>
-                    <Path x:Name="PlusGlyph"
-                          Data="M0,5.5 H11 M5.5,0 V11"
-                          StrokeThickness="1.6"
-                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        Height="58"
+                        Margin="0,0,-12,-58"
+                        IsHitTestVisible="False">
+                    <Border x:Name="PlusButton"
+                            Width="28" Height="28" CornerRadius="14"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Top"
+                            Margin="1,18,0,0"
+                            Opacity="0"
+                            IsHitTestVisible="False"
+                            ToolTip="New note"
+                            MouseLeftButtonUp="PlusButton_Click">
+                        <Border.RenderTransform>
+                            <ScaleTransform x:Name="PlusScale" CenterX="14" CenterY="14" />
+                        </Border.RenderTransform>
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="6" ShadowDepth="1" Direction="270" Opacity="0.2" />
+                        </Border.Effect>
+                        <Path x:Name="PlusGlyph"
+                              Data="M0,5.5 H11 M5.5,0 V11"
+                              StrokeThickness="1.6"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                              HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
                 </Border>
             </Grid>
         </Border>

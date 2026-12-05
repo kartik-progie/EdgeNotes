@@ -28,6 +28,16 @@ public partial class DeckWindow : Window
     private readonly List<DeckTab> _tabs = [];
     private List<Note> _hidden = [];   // notes that don't fit (behind the "+N" chip)
 
+    // Alpha 1/255: invisible, but Windows still delivers mouse events (instead of click-through).
+    private static readonly SolidColorBrush HoverHitBrush = CreateHoverHitBrush();
+
+    private static SolidColorBrush CreateHoverHitBrush()
+    {
+        var brush = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
+        brush.Freeze();
+        return brush;
+    }
+
     // Small delay before collapsing, so a mouse that slips off for a moment doesn't close the deck.
     private readonly DispatcherTimer _collapseTimer;
 
@@ -219,8 +229,10 @@ public partial class DeckWindow : Window
         EmptyPill.HorizontalAlignment = align;
         EmptyPill.Margin = left ? new Thickness(DeckMetrics.PillInset, 0, 0, 0) : new Thickness(0, 0, DeckMetrics.PillInset, 0);
         PlusButton.HorizontalAlignment = align;
-        double plusDrop = DeckMetrics.PlusGap + DeckMetrics.PlusSize;
-        PlusButton.Margin = left ? new Thickness(1, 0, 0, -plusDrop) : new Thickness(0, 0, 1, -plusDrop);
+        double plusZoneHeight = DeckMetrics.PlusGap + DeckMetrics.PlusSize + 12;
+        PlusZone.Height = plusZoneHeight;
+        PlusZone.Margin = left ? new Thickness(0, 0, -12, -plusZoneHeight) : new Thickness(-12, 0, 0, -plusZoneHeight);
+        PlusButton.Margin = left ? new Thickness(1, DeckMetrics.PlusGap, 0, 0) : new Thickness(0, DeckMetrics.PlusGap, 1, 0);
 
         OverflowChip.BeginAnimation(MarginProperty, null);
         OverflowChip.Margin = ChipMargin(_expanded);
@@ -606,6 +618,8 @@ public partial class DeckWindow : Window
             SetChipNow(expand);
             Rail.BeginAnimation(OpacityProperty, null);
             Rail.Opacity = expand ? 0 : 1;
+            PlusZone.IsHitTestVisible = expand;
+            PlusZone.Background = expand ? HoverHitBrush : null;
             PlusButton.IsHitTestVisible = expand;
             PlusButton.BeginAnimation(OpacityProperty, null);
             PlusButton.Opacity = expand ? 1 : 0;
@@ -620,6 +634,8 @@ public partial class DeckWindow : Window
             new DoubleAnimation(expand ? 0 : 1, TimeSpan.FromMilliseconds(expand ? 100 : 220)));
 
         // "+" fades in near the end of the open animation once tabs settle at their final Y.
+        PlusZone.IsHitTestVisible = expand;
+        PlusZone.Background = expand ? HoverHitBrush : null;
         PlusButton.IsHitTestVisible = expand;
         var plusAnim = expand
             ? new DoubleAnimation(1, TimeSpan.FromMilliseconds(90)) { BeginTime = TimeSpan.FromMilliseconds(70) }

@@ -287,7 +287,14 @@ public partial class EditorWindow : Window
                     StrokeThickness = 1,
                 },
             };
-            dot.MouseLeftButtonUp += (_, _) => SetColor(color);
+            // Swallow MouseLeftButtonDown so the parent row's Drag_MouseDown (DragMove)
+            // doesn't consume the click before MouseLeftButtonUp fires.
+            dot.MouseLeftButtonDown += (_, e) => e.Handled = true;
+            dot.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                SetColor(color);
+            };
             ColorDots.Children.Add(dot);
             _colorDots.Add(dot);
         }
@@ -564,7 +571,7 @@ public partial class EditorWindow : Window
         else strike = !strike;
 
         var updated = new TextDecorationCollection();
-        if (underline) updated.Add(TextDecorations.Underline[0]);
+        if (underline) updated.Add(Palette.UnderlineInk);
         if (strike) updated.Add(TextDecorations.Strikethrough[0]);
         selection.ApplyPropertyValue(Inline.TextDecorationsProperty, updated);
         UpdateToolbarState();

@@ -75,7 +75,7 @@ public static partial class NoteDocument
         if (span.Italic) run.FontStyle = FontStyles.Italic;
 
         var decorations = new TextDecorationCollection();
-        if (span.Underline) decorations.Add(TextDecorations.Underline[0]);
+        if (span.Underline) decorations.Add(Palette.UnderlineInk);
         if (span.Strike) decorations.Add(TextDecorations.Strikethrough[0]);
         if (decorations.Count > 0) run.TextDecorations = decorations;
 
@@ -89,6 +89,7 @@ public static partial class NoteDocument
     {
         link.NavigateUri = uri;
         link.Foreground = Palette.LinkInk;
+        link.TextDecorations = new TextDecorationCollection { Palette.UnderlineLink };
         link.ToolTip = "Ctrl+click to open";
         return link;
     }
