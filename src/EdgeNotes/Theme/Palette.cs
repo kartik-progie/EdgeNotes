@@ -87,8 +87,9 @@ public static class Palette
     public static readonly TextDecoration UnderlineLink = MakeUnderline(LinkInk);
     public static readonly TextDecoration UnderlineDone = MakeUnderline(DoneText);
 
-    /// <summary>The faint capsule behind the pills at rest: a touch lighter than the wallpaper, like Peeky's.</summary>
-    public static readonly SolidColorBrush Rail = Solid(Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF));
+    /// <summary>Frosted-matte capsule behind the pills at rest so they stand out on both dark and light screens.</summary>
+    public static readonly SolidColorBrush Rail = Solid(Color.FromArgb(0x8C, 0x38, 0x3B, 0x40));
+    public static readonly SolidColorBrush RailBorder = Solid(Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF));
 
     /// <summary>The round "+" button: white with a dark cross in both themes (like Peeky).</summary>
     public static readonly SolidColorBrush PlusBackground = Solid(Colors.White);

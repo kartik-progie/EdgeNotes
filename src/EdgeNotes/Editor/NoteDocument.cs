@@ -424,4 +424,65 @@ public static partial class NoteDocument
         marker.Indent = Math.Clamp(marker.Indent + delta, 0, MaxIndent);
         ApplyStyle(p, marker);
     }
+
+    // ================================================================ task sorting
+
+    /// <summary>True if any ticked checklist item sits above an unticked item or paragraph.</summary>
+    public static bool HasCompletedTasksToMove(FlowDocument doc) =>
+        PartitionForMoveCompleted(doc).NeedsMove;
+
+    /// <summary>
+    /// Moves all ticked checklist items (along with any indented child lines)
+    /// to the bottom of the note, preserving relative order.
+    /// Returns true if the document changed.
+    /// </summary>
+    public static bool MoveCompletedToBottom(FlowDocument doc)
+    {
+        var (remaining, completed, trailingEmpty, needsMove) = PartitionForMoveCompleted(doc);
+        if (!needsMove) return false;
+
+        doc.Blocks.Clear();
+        foreach (var block in remaining) doc.Blocks.Add(block);
+        foreach (var block in completed) doc.Blocks.Add(block);
+        foreach (var block in trailingEmpty) doc.Blocks.Add(block);
+
+        Normalize(doc);
+        return true;
+    }
+
+    private static (List<Block> Remaining, List<Block> Completed, List<Block> TrailingEmpty, bool NeedsMove)
+        PartitionForMoveCompleted(FlowDocument doc)
+    {
+        var all = doc.Blocks.ToList();
+        int activeCount = all.Count;
+        while (activeCount > 0 && all[activeCount - 1] is Paragraph ep && MarkerOf(ep) is null && IsEmpty(ep))
+            activeCount--;
+
+        var remaining = new List<Block>(activeCount);
+        var completed = new List<Block>();
+        bool seenCompleted = false;
+        bool needsMove = false;
+
+        for (int i = 0; i < activeCount; i++)
+        {
+            if (all[i] is Paragraph p && MarkerOf(p) is { Kind: LineKind.Check, Checked: true } marker)
+            {
+                seenCompleted = true;
+                completed.Add(p);
+                while (i + 1 < activeCount && all[i + 1] is Paragraph child && MarkerOf(child)?.Indent > marker.Indent)
+                {
+                    i++;
+                    completed.Add(child);
+                }
+            }
+            else
+            {
+                if (seenCompleted) needsMove = true;
+                remaining.Add(all[i]);
+            }
+        }
+
+        var trailingEmpty = all.GetRange(activeCount, all.Count - activeCount);
+        return (remaining, completed, trailingEmpty, needsMove);
+    }
 }

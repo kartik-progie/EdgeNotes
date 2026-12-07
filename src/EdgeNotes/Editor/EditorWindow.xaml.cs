@@ -87,7 +87,7 @@ public partial class EditorWindow : Window
         TitleBox.TextChanged += (_, _) => { UpdateTitlePlaceholder(); MarkTextDirty(); };
         TitleBox.PreviewKeyDown += TitleBox_PreviewKeyDown;
         Editor.TextChanged += Editor_TextChanged;
-        Editor.SelectionChanged += (_, _) => { KeepCaretAfterMarker(); UpdateToolbarState(); };
+        Editor.SelectionChanged += (_, _) => { KeepCaretAfterMarker(); ClearTrailingStrikeAtCaret(); UpdateToolbarState(); };
         Editor.PreviewKeyDown += Editor_PreviewKeyDown;
         Editor.PreviewTextInput += Editor_PreviewTextInput;
         Editor.PreviewMouseLeftButtonDown += Editor_PreviewMouseLeftButtonDown;
@@ -443,10 +443,21 @@ public partial class EditorWindow : Window
         {
             // Normal line: plain new paragraph (Shift+Enter behaves the same, one line = one paragraph).
             Editor.CaretPosition = Editor.CaretPosition.InsertParagraphBreak();
-            return;
+        }
+        else if (NoteDocument.ListEnter(Editor.CaretPosition) is { } caret)
+        {
+            Editor.CaretPosition = caret;
         }
 
-        if (NoteDocument.ListEnter(Editor.CaretPosition) is { } caret) Editor.CaretPosition = caret;
+        // A new line after a struck-through line shouldn't start out struck-through.
+        var current = Editor.Selection.GetPropertyValue(Inline.TextDecorationsProperty) as TextDecorationCollection;
+        if (Has(current, TextDecorationLocation.Strikethrough))
+        {
+            var updated = new TextDecorationCollection();
+            if (Has(current, TextDecorationLocation.Underline)) updated.Add(Palette.UnderlineInk);
+            Editor.Selection.ApplyPropertyValue(Inline.TextDecorationsProperty, updated);
+            UpdateToolbarState();
+        }
         MarkTextDirty();
     }
 
@@ -456,6 +467,7 @@ public partial class EditorWindow : Window
     /// </summary>
     private void Editor_PreviewTextInput(object sender, TextCompositionEventArgs e)
     {
+        ClearTrailingStrikeAtCaret();
         if (e.Text != " " || !Editor.Selection.IsEmpty) return;
 
         if (NoteDocument.TryAutoList(Editor.CaretPosition) is { } caret)
@@ -563,6 +575,25 @@ public partial class EditorWindow : Window
     private void ToggleDecoration(TextDecorationLocation location)
     {
         var selection = Editor.Selection;
+
+        // Triple-clicking a line selects past its paragraph break (into the start of the
+        // next line or ElementEnd). Clamp to the paragraph's ContentEnd so the decoration
+        // doesn't bleed into text typed on the following line.
+        if (!selection.IsEmpty && selection.Start.Paragraph is { } startP &&
+            selection.End.CompareTo(startP.ContentEnd) > 0)
+        {
+            if (selection.End.Paragraph is { } endP && endP != startP &&
+                selection.End.CompareTo(endP.ContentStart) == 0 &&
+                endP.PreviousBlock is Paragraph prevP)
+            {
+                selection.Select(selection.Start, prevP.ContentEnd);
+            }
+            else if (selection.End.Paragraph is null)
+            {
+                selection.Select(selection.Start, startP.ContentEnd);
+            }
+        }
+
         var current = selection.GetPropertyValue(Inline.TextDecorationsProperty) as TextDecorationCollection;
         bool underline = Has(current, TextDecorationLocation.Underline);
         bool strike = Has(current, TextDecorationLocation.Strikethrough);
@@ -579,6 +610,28 @@ public partial class EditorWindow : Window
 
     private static bool Has(TextDecorationCollection? decorations, TextDecorationLocation location) =>
         decorations?.Any(d => d.Location == location) == true;
+
+    /// <summary>
+    /// When the caret sits at the end of a struck-through line,
+    /// strip strikethrough from the typing attributes so new words added at the end stay normal.
+    /// </summary>
+    private void ClearTrailingStrikeAtCaret()
+    {
+        if (!Editor.Selection.IsEmpty) return;
+        var caret = Editor.CaretPosition;
+        if (caret.Paragraph is not { } p) return;
+        // WPF places the caret at run.ContentEnd (inside the last Run, before run.ElementEnd),
+        // so CompareTo(p.ContentEnd) != 0; check that there is no remaining text before p.ContentEnd.
+        if (new TextRange(caret, p.ContentEnd).Text.Length > 0) return;
+        if (NoteDocument.MarkerOf(p) is { Kind: LineKind.Check, Checked: true }) return;
+
+        var current = Editor.Selection.GetPropertyValue(Inline.TextDecorationsProperty) as TextDecorationCollection;
+        if (!Has(current, TextDecorationLocation.Strikethrough)) return;
+
+        var updated = new TextDecorationCollection();
+        if (Has(current, TextDecorationLocation.Underline)) updated.Add(Palette.UnderlineInk);
+        Editor.Selection.ApplyPropertyValue(Inline.TextDecorationsProperty, updated);
+    }
 
     /// <summary>
     /// Toolbar list buttons: turn the selected lines into that kind of list,
@@ -742,10 +795,23 @@ public partial class EditorWindow : Window
     {
         if (MoreButton.ContextMenu is { } menu)
         {
+            MoveCompletedItem.IsEnabled = NoteDocument.HasCompletedTasksToMove(Editor.Document);
             menu.PlacementTarget = MoreButton;
             menu.Placement = PlacementMode.Top;
             menu.IsOpen = true;
         }
+    }
+
+    private void MoveCompleted_Click(object sender, RoutedEventArgs e)
+    {
+        Editor.BeginChange();
+        bool moved = NoteDocument.MoveCompletedToBottom(Editor.Document);
+        Editor.EndChange();
+        if (!moved) return;
+
+        KeepCaretAfterMarker();
+        UpdateToolbarState();
+        MarkTextDirty();
     }
 
     private void CopyMarkdown_Click(object sender, RoutedEventArgs e)

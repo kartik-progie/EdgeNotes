@@ -88,6 +88,8 @@ public partial class DeckWindow : Window
         _settings = settings;
 
         Rail.Background = Palette.Rail;
+        Rail.BorderBrush = Palette.RailBorder;
+        Rail.BorderThickness = new Thickness(1);
         ChipText.FontFamily = AppFonts.Sans;
         DeckArea.RenderTransform = _deckShift;
         ApplyTheme();
@@ -106,6 +108,15 @@ public partial class DeckWindow : Window
             _keyboardHoldTimer.Stop();
             CollapseIfMouseGone();
         };
+
+        // Re-assert HWND_TOPMOST periodically so fullscreen/Chromium apps don't bury the deck.
+        var topmostTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        topmostTimer.Tick += (_, _) =>
+        {
+            if (IsVisible)
+                NativeMethods.BringToTopmost(new WindowInteropHelper(this).Handle);
+        };
+        topmostTimer.Start();
 
         // Re-glue to the edge when the screen layout or taskbar changes.
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnScreenChanged;

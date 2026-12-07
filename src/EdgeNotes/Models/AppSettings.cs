@@ -35,7 +35,7 @@ public sealed class AppSettings
     public string? Monitor { get; set; }
 
     /// <summary>Hide the deck while a full-screen app, game or video is in front.</summary>
-    public bool HideOverFullscreen { get; set; } = true;
+    public bool HideOverFullscreen { get; set; } = false;
 
     public AppTheme Theme { get; set; } = AppTheme.System;
 

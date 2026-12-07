@@ -17,6 +17,8 @@ public sealed class FullscreenWatcher : IDisposable
     private const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
     private const uint WINEVENT_OUTOFCONTEXT = 0x0000;
     private const uint MONITOR_DEFAULTTONEAREST = 2;
+    private const int GWL_STYLE = -16;
+    private const long WS_CAPTION = 0x00C00000;
 
     private delegate void WinEventProc(IntPtr hook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);
 
@@ -42,6 +44,8 @@ public sealed class FullscreenWatcher : IDisposable
     private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(IntPtr hwnd, StringBuilder name, int max);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int nIndex);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct RECT { public int Left, Top, Right, Bottom; }
@@ -132,8 +136,9 @@ public sealed class FullscreenWatcher : IDisposable
         GetClassName(hwnd, className, className.Capacity);
         if (ShellClasses.Contains(className.ToString())) return false;
 
-        // A normal maximised window isn't "full screen" (it keeps its title bar).
+        // A normal maximised window or a window with a title bar isn't "full screen".
         if (IsZoomed(hwnd)) return false;
+        if ((GetWindowLongPtr(hwnd, GWL_STYLE).ToInt64() & WS_CAPTION) == WS_CAPTION) return false;
 
         var info = new MONITORINFOEX { cbSize = Marshal.SizeOf<MONITORINFOEX>() };
         if (!GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), ref info)) return false;

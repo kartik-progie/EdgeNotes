@@ -187,6 +187,8 @@
                 <TextBlock FontFamily="{StaticResource IconFont}" FontSize="14" Text="&#xE712;" />
                 <Button.ContextMenu>
                     <ContextMenu>
+                        <MenuItem x:Name="MoveCompletedItem" Header="Move completed tasks to bottom" Click="MoveCompleted_Click" />
+                        <Separator />
                         <MenuItem Header="Copy as plain text" Click="CopyPlain_Click" />
                         <MenuItem Header="Copy as Markdown" Click="CopyMarkdown_Click" />
                     </ContextMenu>

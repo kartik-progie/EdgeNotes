@@ -47,6 +47,14 @@ internal static class NativeMethods
         SetWindowPos(hwnd, IntPtr.Zero, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
     }
 
+    /// <summary>Re-asserts HWND_TOPMOST without moving, resizing, or activating the window.</summary>
+    public static void BringToTopmost(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        const uint SWP_NOSIZE = 0x0001, SWP_NOMOVE = 0x0002, SWP_NOACTIVATE = 0x0010;
+        SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+
     /// <summary>Display scaling at a screen point: 1.0 = 100%, 1.5 = 150%, 2.0 = 200%.</summary>
     public static double ScaleAt(int x, int y)
     {
