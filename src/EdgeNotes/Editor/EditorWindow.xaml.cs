@@ -403,6 +403,7 @@ public partial class EditorWindow : Window
             switch (key)
             {
                 case Key.X: e.Handled = true; ToggleDecoration(TextDecorationLocation.Strikethrough); return;
+                case Key.H: e.Handled = true; ToggleBlackout(); return;
                 case Key.L: e.Handled = true; ToggleListKind(LineKind.Bullet); return;
                 case Key.N: e.Handled = true; ToggleListKind(LineKind.Numbered); return;
                 case Key.C: e.Handled = true; ToggleListKind(LineKind.Check); return;
@@ -441,8 +442,9 @@ public partial class EditorWindow : Window
 
         if (p is null || marker is null)
         {
-            // Normal line: plain new paragraph (Shift+Enter behaves the same, one line = one paragraph).
-            Editor.CaretPosition = Editor.CaretPosition.InsertParagraphBreak();
+            // Plain '-' lines continue with '-' (and indent on ':'); other normal lines just break.
+            Editor.CaretPosition = NoteDocument.DashEnter(Editor.CaretPosition)
+                                   ?? Editor.CaretPosition.InsertParagraphBreak();
         }
         else if (NoteDocument.ListEnter(Editor.CaretPosition) is { } caret)
         {
@@ -567,6 +569,7 @@ public partial class EditorWindow : Window
     private void Italic_Click(object sender, RoutedEventArgs e) => EditingCommands.ToggleItalic.Execute(null, Editor);
     private void Underline_Click(object sender, RoutedEventArgs e) => ToggleDecoration(TextDecorationLocation.Underline);
     private void Strike_Click(object sender, RoutedEventArgs e) => ToggleDecoration(TextDecorationLocation.Strikethrough);
+    private void Blackout_Click(object sender, RoutedEventArgs e) => ToggleBlackout();
     private void Checklist_Click(object sender, RoutedEventArgs e) => ToggleListKind(LineKind.Check);
     private void Bullets_Click(object sender, RoutedEventArgs e) => ToggleListKind(LineKind.Bullet);
     private void Numbers_Click(object sender, RoutedEventArgs e) => ToggleListKind(LineKind.Numbered);
@@ -610,6 +613,45 @@ public partial class EditorWindow : Window
 
     private static bool Has(TextDecorationCollection? decorations, TextDecorationLocation location) =>
         decorations?.Any(d => d.Location == location) == true;
+
+    /// <summary>Blacks out (redacts) the selected text, or the whole current line if nothing is selected.</summary>
+    private void ToggleBlackout()
+    {
+        TextRange target;
+        if (!Editor.Selection.IsEmpty)
+        {
+            target = Editor.Selection;
+        }
+        else
+        {
+            var p = Editor.CaretPosition.Paragraph;
+            if (p is null) return;
+            var start = NoteDocument.MarkerOf(p) is not null && p.Inlines.FirstInline is { } first
+                ? first.ElementEnd
+                : p.ContentStart;
+            target = new TextRange(start, p.ContentEnd);
+            if (target.IsEmpty) return;
+        }
+
+        bool turnOn = !IsBlackedOut(target);
+        Editor.BeginChange();
+        try
+        {
+            target.ApplyPropertyValue(TextElement.BackgroundProperty, turnOn ? Brushes.Black : null);
+            target.ApplyPropertyValue(TextElement.ForegroundProperty, turnOn ? Brushes.Black : Editor.Foreground);
+        }
+        finally
+        {
+            Editor.EndChange();
+        }
+
+        UpdateToolbarState();
+        MarkTextDirty();
+    }
+
+    private static bool IsBlackedOut(TextRange range) =>
+        range.GetPropertyValue(TextElement.BackgroundProperty) is SolidColorBrush b &&
+        b.Color == Colors.Black;
 
     /// <summary>
     /// When the caret sits at the end of a struck-through line,
@@ -695,6 +737,7 @@ public partial class EditorWindow : Window
         var decorations = selection.GetPropertyValue(Inline.TextDecorationsProperty) as TextDecorationCollection;
         SetOn(UnderlineButton, Has(decorations, TextDecorationLocation.Underline));
         SetOn(StrikeButton, Has(decorations, TextDecorationLocation.Strikethrough));
+        SetOn(BlackoutButton, IsBlackedOut(selection));
 
         var kind = NoteDocument.MarkerOf(Editor.CaretPosition.Paragraph)?.Kind;
         SetOn(CheckButton, kind == LineKind.Check);

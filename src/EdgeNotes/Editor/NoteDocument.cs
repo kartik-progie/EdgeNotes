@@ -79,9 +79,15 @@ public static partial class NoteDocument
         if (span.Strike) decorations.Add(TextDecorations.Strikethrough[0]);
         if (decorations.Count > 0) run.TextDecorations = decorations;
 
-        if (span.Link is not null && Uri.TryCreate(span.Link, UriKind.Absolute, out var uri))
-            return MakeHyperlink(new Hyperlink(run), uri);
-        return run;
+        Inline result = span.Link is not null && Uri.TryCreate(span.Link, UriKind.Absolute, out var uri)
+            ? MakeHyperlink(new Hyperlink(run), uri)
+            : run;
+        if (span.Blackout)
+        {
+            result.Background = Brushes.Black;
+            result.Foreground = Brushes.Black;
+        }
+        return result;
     }
 
     /// <summary>Gives a link the note's link color and a hint.</summary>
@@ -100,7 +106,7 @@ public static partial class NoteDocument
     public static string Save(FlowDocument doc)
     {
         var lines = new List<string>();
-        foreach (var block in doc.Blocks)
+        foreach (var block in doc.Blocks.ToList())
         {
             lines.Add(block is Paragraph p
                 ? ParagraphToLine(p)
@@ -141,7 +147,7 @@ public static partial class NoteDocument
     }
 
     /// <summary>Formatting of one piece of text.</summary>
-    private readonly record struct Format(bool Bold, bool Italic, bool Underline, bool Strike, string? Link);
+    private readonly record struct Format(bool Bold, bool Italic, bool Underline, bool Strike, string? Link, bool Blackout);
 
     private static string InlinesToMarkdown(Paragraph p)
     {
@@ -197,6 +203,7 @@ public static partial class NoteDocument
     private static string Transition(Format from, Format to)
     {
         var sb = new StringBuilder();
+        if (from.Blackout != to.Blackout) sb.Append(to.Blackout ? "<blk>" : "</blk>");
         if (from.Strike != to.Strike) sb.Append("~~");
         if (from.Underline != to.Underline) sb.Append(to.Underline ? "<u>" : "</u>");
         if (from.Bold != to.Bold) sb.Append("**");
@@ -209,13 +216,15 @@ public static partial class NoteDocument
     {
         bool bold = run.FontWeight.ToOpenTypeWeight() >= 600;
         bool italic = run.FontStyle != FontStyles.Normal;
-        bool underline = false, strike = false;
+        bool underline = false, strike = false, blackout = false;
         string? link = null;
 
         // Walk up to the paragraph. (The paragraph's own strikethrough is how ticked
         // checklist lines look - that's not text formatting, so we stop before it.)
         for (DependencyObject? d = run; d is not null && d != paragraph; d = (d as TextElement)?.Parent)
         {
+            if (d is TextElement { Background: SolidColorBrush { Color: { A: 255, R: 0, G: 0, B: 0 } } })
+                blackout = true;
             if (d is Hyperlink h)
             {
                 link = h.NavigateUri?.ToString();
@@ -230,7 +239,7 @@ public static partial class NoteDocument
                 }
             }
         }
-        return new Format(bold, italic, underline, strike, link);
+        return new Format(bold, italic, underline, strike, link, blackout);
     }
 
     private static string Escape(string text)
@@ -293,7 +302,7 @@ public static partial class NoteDocument
         int number = 0;
         int numberIndent = -1;
 
-        foreach (var block in doc.Blocks)
+        foreach (var block in doc.Blocks.ToList())
         {
             if (block is not Paragraph p) { number = 0; continue; }
 
@@ -409,12 +418,52 @@ public static partial class NoteDocument
             return p!.ContentStart;
         }
 
+        string before = new TextRange(p!.ContentStart, caret).Text.TrimEnd(' ', '\t', '\uFFFC');
+        string after = new TextRange(caret, p.ContentEnd).Text.Trim();
+        int nextIndent = before.EndsWith(':') && after.Length == 0
+            ? Math.Min(marker.Indent + 1, MaxIndent)
+            : marker.Indent;
+
         var start = caret.InsertParagraphBreak();
         if (start.Paragraph is not { } newLine) return start;
 
-        SetMarker(newLine, new LineMarker(marker.Kind, isChecked: false, marker.Indent));
+        SetMarker(newLine, new LineMarker(marker.Kind, isChecked: false, nextIndent));
         Normalize((FlowDocument)newLine.Parent);
         return newLine.Inlines.FirstInline.ElementEnd;
+    }
+
+    /// <summary>
+    /// Enter on a plain line starting with '-': an empty "-" line clears the '-',
+    /// otherwise the new line starts with '-' (indented by 2 spaces if the line ends with ':').
+    /// Returns the new cursor position, or null if this isn't a '-' line.
+    /// </summary>
+    public static TextPointer? DashEnter(TextPointer caret)
+    {
+        var p = caret.Paragraph;
+        if (p is null || MarkerOf(p) is not null) return null;
+
+        string before = new TextRange(p.ContentStart, caret).Text;
+        string trimmedStart = before.TrimStart(' ', '\t');
+        if (!trimmedStart.StartsWith('-')) return null;
+
+        string after = new TextRange(caret, p.ContentEnd).Text.Trim();
+        if (trimmedStart.TrimEnd(' ', '\t').Length == 1 && after.Length == 0)
+        {
+            new TextRange(p.ContentStart, p.ContentEnd).Text = "";
+            return p.ContentStart;
+        }
+
+        string leading = before[..(before.Length - trimmedStart.Length)];
+        if (before.TrimEnd(' ', '\t').EndsWith(':') && after.Length == 0)
+            leading += "  ";
+
+        var start = caret.InsertParagraphBreak();
+        if (start.Paragraph is not { } newLine) return start;
+
+        var run = new Run(leading + "-");
+        if (newLine.Inlines.FirstInline is { } first) newLine.Inlines.InsertBefore(first, run);
+        else newLine.Inlines.Add(run);
+        return run.ContentEnd;
     }
 
     /// <summary>Changes a list line's nesting level by +1 / -1.</summary>

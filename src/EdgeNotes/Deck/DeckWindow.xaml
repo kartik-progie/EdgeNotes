@@ -40,7 +40,7 @@
                 HorizontalAlignment="Left"
                 VerticalAlignment="Center"
                 Background="#01000000"
-                Padding="0,16,12,22"
+                Padding="0,10,12,16"
                 MouseEnter="Zone_MouseEnter"
                 MouseLeave="Zone_MouseLeave">
             <Grid>
@@ -48,10 +48,10 @@
                 <Border x:Name="Rail"
                         HorizontalAlignment="Left"
                         Width="22"
-                        Margin="4,-6,0,-6"
+                        Margin="4,0,0,0"
                         CornerRadius="11" />
 
-                <StackPanel x:Name="Column" HorizontalAlignment="Left">
+                <StackPanel x:Name="Column" HorizontalAlignment="Left" Margin="0,6,0,6">
                     <!-- The tabs, top to bottom. Press + drag a tab (or its card) to
                          reorder; press + release to open the note. -->
                     <StackPanel x:Name="TabStack"

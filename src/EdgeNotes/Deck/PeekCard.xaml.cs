@@ -196,6 +196,11 @@ public partial class PeekCard : UserControl
         if (decorations.Count > 0) run.TextDecorations = decorations;
 
         if (span.Link is not null) run.Foreground = Palette.LinkInk;
+        if (span.Blackout)
+        {
+            run.Background = Brushes.Black;
+            run.Foreground = Brushes.Black;
+        }
         return run;
     }
 

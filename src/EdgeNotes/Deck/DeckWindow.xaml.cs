@@ -225,15 +225,16 @@ public partial class DeckWindow : Window
         bool left = _settings.Side == DeckSide.Left;
         var align = left ? HorizontalAlignment.Left : HorizontalAlignment.Right;
 
+        double pad = DeckMetrics.RailPadding;
         DeckArea.HorizontalAlignment = align;
         // The bottom padding reaches down to the "+" button, so moving onto it never
         // passes through a gap (which would start closing the deck).
-        DeckArea.Padding = left ? new Thickness(0, 16, 12, 22) : new Thickness(12, 16, 0, 22);
+        DeckArea.Padding = left ? new Thickness(0, 16 - pad, 12, 22 - pad) : new Thickness(12, 16 - pad, 0, 22 - pad);
         Rail.HorizontalAlignment = align;
         Rail.Width = DeckMetrics.RailWidth;
         Rail.CornerRadius = new CornerRadius(DeckMetrics.RailWidth / 2);
-        double pad = DeckMetrics.RailPadding;
-        Rail.Margin = left ? new Thickness(DeckMetrics.RailInset, -pad, 0, -pad) : new Thickness(0, -pad, DeckMetrics.RailInset, -pad);
+        Rail.Margin = left ? new Thickness(DeckMetrics.RailInset, 0, 0, 0) : new Thickness(0, 0, DeckMetrics.RailInset, 0);
+        Column.Margin = new Thickness(0, pad, 0, pad);
         Column.HorizontalAlignment = align;
         TabStack.HorizontalAlignment = align;
         OverflowChip.HorizontalAlignment = align;
@@ -336,8 +337,9 @@ public partial class DeckWindow : Window
         if (_hidden.Count > 0) columnHeight += DeckMetrics.ChipGap + DeckMetrics.ChipHeight;
         if (_tabs.Count == 0) columnHeight += EmptyPill.Height;
 
-        double areaHeight = columnHeight + DeckArea.Padding.Top + DeckArea.Padding.Bottom;
-        double stackTop = (Root.ActualHeight - areaHeight) / 2 + DeckArea.Padding.Top + _deckShift.Y;
+        double pad = DeckMetrics.RailPadding;
+        double areaHeight = columnHeight + pad * 2 + DeckArea.Padding.Top + DeckArea.Padding.Bottom;
+        double stackTop = (Root.ActualHeight - areaHeight) / 2 + DeckArea.Padding.Top + pad + _deckShift.Y;
         return (stackTop, stackHeight);
     }
 

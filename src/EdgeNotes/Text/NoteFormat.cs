@@ -16,7 +16,7 @@ public enum LineKind
 public sealed record NoteLine(LineKind Kind, string Text, int Indent = 0, bool Checked = false, int Number = 0);
 
 /// <summary>A run of text with the same formatting.</summary>
-public sealed record TextSpan(string Text, bool Bold, bool Italic, bool Underline, bool Strike, string? Link = null);
+public sealed record TextSpan(string Text, bool Bold, bool Italic, bool Underline, bool Strike, string? Link = null, bool Blackout = false);
 
 /// <summary>
 /// Reads the Markdown-style text that notes are stored in.
@@ -79,12 +79,12 @@ public static partial class NoteFormat
     {
         var spans = new List<TextSpan>();
         var buffer = new StringBuilder();
-        bool bold = false, italic = false, underline = false, strike = false;
+        bool bold = false, italic = false, underline = false, strike = false, blackout = false;
 
         void Flush()
         {
             if (buffer.Length == 0) return;
-            spans.Add(new TextSpan(buffer.ToString(), bold, italic, underline, strike));
+            spans.Add(new TextSpan(buffer.ToString(), bold, italic, underline, strike, Blackout: blackout));
             buffer.Clear();
         }
 
@@ -104,12 +104,14 @@ public static partial class NoteFormat
             else if (At(p, "~~")) { Flush(); strike = !strike; p += 2; }
             else if (At(p, "<u>")) { Flush(); underline = true; p += 3; }
             else if (At(p, "</u>")) { Flush(); underline = false; p += 4; }
+            else if (At(p, "<blk>")) { Flush(); blackout = true; p += 5; }
+            else if (At(p, "</blk>")) { Flush(); blackout = false; p += 6; }
             else if (c == '*') { Flush(); italic = !italic; p += 1; }
             else if (c == '[' && Link().Match(text, p) is { Success: true } link)
             {
                 Flush();
                 spans.Add(new TextSpan(link.Groups["text"].Value, bold, italic, underline, strike,
-                                       link.Groups["url"].Value));
+                                       link.Groups["url"].Value, blackout));
                 p += link.Length;
             }
             else
