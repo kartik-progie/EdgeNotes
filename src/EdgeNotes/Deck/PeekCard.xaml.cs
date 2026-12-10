@@ -139,7 +139,7 @@ public partial class PeekCard : UserControl
     private static FrameworkElement BuildLine(NoteLine line)
     {
         // A blank line takes one full line (keeps everything on the line grid).
-        if (line.Kind == LineKind.Paragraph && string.IsNullOrWhiteSpace(line.Text))
+        if (line.Kind == LineKind.Paragraph && string.IsNullOrWhiteSpace(line.Text) && line.Images is not { Count: > 0 })
             return new Border { Height = LineHeight };
 
         var row = new Grid { Margin = new Thickness(line.Indent * 16, 0, 0, 0) };
@@ -163,7 +163,30 @@ public partial class PeekCard : UserControl
 
         Grid.SetColumn(text, 1);
         row.Children.Add(text);
-        return row;
+
+        if (line.Images is not { Count: > 0 }) return row;
+
+        var stack = new StackPanel();
+        if (!string.IsNullOrWhiteSpace(line.Text) || marker is not null) stack.Children.Add(row);
+
+        var strip = new WrapPanel { Margin = new Thickness(line.Indent * 16 + (marker is not null ? 16 : 0), 2, 0, 2) };
+        foreach (string file in line.Images)
+        {
+            if (Services.ImageStore.LoadBitmap(file, decodePixelWidth: 72) is not { } bmp) continue;
+            strip.Children.Add(new Border
+            {
+                Width = 24,
+                Height = 24,
+                CornerRadius = new CornerRadius(4),
+                Margin = new Thickness(0, 0, 4, 2),
+                ClipToBounds = true,
+                BorderThickness = new Thickness(1),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(0x28, 0, 0, 0)),
+                Child = new Image { Source = bmp, Stretch = Stretch.UniformToFill },
+            });
+        }
+        if (strip.Children.Count > 0) stack.Children.Add(strip);
+        return stack;
     }
 
     private static TextBlock MakeTextBlock() => new()

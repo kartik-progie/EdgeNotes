@@ -63,6 +63,12 @@ public static partial class NoteDocument
             if (line.Kind != LineKind.Paragraph)
                 SetMarker(paragraph, new LineMarker(line.Kind, line.Checked, Math.Min(line.Indent, MaxIndent)));
 
+            if (line.Images is { Count: > 0 })
+            {
+                foreach (string file in line.Images)
+                    AttachImage(paragraph, file);
+            }
+
             doc.Blocks.Add(paragraph);
         }
         Normalize(doc);
@@ -133,7 +139,7 @@ public static partial class NoteDocument
                 int at = m.Groups[2].Index + (char.IsDigit(text[m.Groups[2].Index]) ? m.Groups[2].Length - 1 : 0);
                 text = text.Insert(at, "\\");
             }
-            return text;
+            return text + ImagesToMarkdown(p);
         }
 
         string indent = new(' ', marker.Indent * 2);
@@ -143,7 +149,13 @@ public static partial class NoteDocument
             LineKind.Numbered => $"{marker.Number}. ",
             _ => "- ",
         };
-        return indent + prefix + text;
+        return indent + prefix + text + ImagesToMarkdown(p);
+    }
+
+    private static string ImagesToMarkdown(Paragraph p)
+    {
+        if (ImageStripOf(p) is not { Files.Count: > 0 } strip) return "";
+        return string.Concat(strip.Files.Select(f => $"![img]({f})"));
     }
 
     /// <summary>Formatting of one piece of text.</summary>
@@ -165,8 +177,9 @@ public static partial class NoteDocument
                     case Span span: // Bold, Italic, Underline, Hyperlink are all Spans
                         Walk(span.Inlines);
                         break;
-                    case LineBreak:
-                        pieces.Add((" ", default));
+                    case LineBreak lb:
+                        if (lb.NextInline is not InlineUIContainer { Child: ImageStrip })
+                            pieces.Add((" ", default));
                         break;
                     // InlineUIContainer (the marker) has no text.
                 }
@@ -288,7 +301,49 @@ public static partial class NoteDocument
 
     /// <summary>Is the line empty apart from its marker?</summary>
     public static bool IsEmpty(Paragraph p) =>
+        ImageStripOf(p) is null &&
         new TextRange(p.ContentStart, p.ContentEnd).Text.Trim().Trim('￼').Length == 0;
+
+    // ================================================================ images
+
+    /// <summary>The screenshot strip at the end of a paragraph, or null.</summary>
+    public static ImageStrip? ImageStripOf(Paragraph? p) =>
+        p?.Inlines.LastInline is InlineUIContainer { Child: ImageStrip strip } ? strip : null;
+
+    /// <summary>The TextPointer right before the image strip's LineBreak (or ContentEnd if none).</summary>
+    public static TextPointer TextEnd(Paragraph p)
+    {
+        if (p.Inlines.LastInline is InlineUIContainer { Child: ImageStrip } container)
+            return container.PreviousInline is LineBreak lb ? lb.ElementStart : container.ElementStart;
+        return p.ContentEnd;
+    }
+
+    /// <summary>Attaches a screenshot filename to the paragraph's strip (creating the strip if needed).</summary>
+    public static ImageStrip AttachImage(Paragraph p, string fileName)
+    {
+        var strip = ImageStripOf(p);
+        if (strip is null)
+        {
+            strip = new ImageStrip();
+            p.Inlines.Add(new LineBreak());
+            p.Inlines.Add(new InlineUIContainer(strip) { BaselineAlignment = BaselineAlignment.Top });
+        }
+        strip.AddImage(fileName);
+        return strip;
+    }
+
+    /// <summary>Removes one screenshot from a paragraph (and removes the strip if empty).</summary>
+    public static void RemoveImage(Paragraph p, string fileName)
+    {
+        if (p.Inlines.LastInline is not InlineUIContainer { Child: ImageStrip strip } container) return;
+        strip.RemoveImage(fileName);
+        if (strip.Files.Count == 0)
+        {
+            if (container.PreviousInline is LineBreak lb) p.Inlines.Remove(lb);
+            container.Child = null;
+            p.Inlines.Remove(container);
+        }
+    }
 
     // ================================================================ tidy-up
 

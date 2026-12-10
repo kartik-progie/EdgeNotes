@@ -11,6 +11,7 @@ using System.Windows.Shapes;
 using System.Windows.Threading;
 using EdgeNotes.Interop;
 using EdgeNotes.Models;
+using EdgeNotes.Services;
 using EdgeNotes.Text;
 using EdgeNotes.Theme;
 
@@ -73,6 +74,7 @@ public partial class EditorWindow : Window
         TitleBox.Text = note.Title;
         NoteDocument.Setup(Editor.Document, TextSizes[Math.Clamp(note.TextSize, 0, 2)]);
         NoteDocument.Load(Editor.Document, note.Body);
+        WireImageStrips();
         BuildColorDots();
         ApplyColor();
         ApplyPin();
@@ -411,6 +413,13 @@ public partial class EditorWindow : Window
             }
         }
 
+        // Never allow Backspace or Delete to remove attached screenshot strips.
+        if ((key == Key.Back || key == Key.Delete) && mods == ModifierKeys.None && GuardImageStripKey(key))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (key == Key.Enter && (mods == ModifierKeys.None || mods == ModifierKeys.Shift))
         {
             HandleEnter(e);
@@ -439,6 +448,13 @@ public partial class EditorWindow : Window
         e.Handled = true;
 
         if (!Editor.Selection.IsEmpty) Editor.Selection.Text = "";
+
+        if (Editor.CaretPosition.Paragraph is { } currentP &&
+            NoteDocument.ImageStripOf(currentP) is not null &&
+            Editor.CaretPosition.CompareTo(NoteDocument.TextEnd(currentP)) > 0)
+        {
+            Editor.CaretPosition = NoteDocument.TextEnd(currentP);
+        }
 
         if (p is null || marker is null)
         {
@@ -470,6 +486,12 @@ public partial class EditorWindow : Window
     private void Editor_PreviewTextInput(object sender, TextCompositionEventArgs e)
     {
         ClearTrailingStrikeAtCaret();
+        if (Editor.CaretPosition.Paragraph is { } currentP &&
+            NoteDocument.ImageStripOf(currentP) is not null &&
+            Editor.CaretPosition.CompareTo(NoteDocument.TextEnd(currentP)) > 0)
+        {
+            Editor.CaretPosition = NoteDocument.TextEnd(currentP);
+        }
         if (e.Text != " " || !Editor.Selection.IsEmpty) return;
 
         if (NoteDocument.TryAutoList(Editor.CaretPosition) is { } caret)
@@ -550,9 +572,23 @@ public partial class EditorWindow : Window
 
     // ================================================================ paste
 
-    /// <summary>Pasted text arrives as plain text, so odd fonts/colors from web pages never sneak in.</summary>
+    /// <summary>Pasted text arrives as plain text; pasted images attach as screenshot thumbnails below the line.</summary>
     private void OnPaste(object sender, DataObjectPastingEventArgs e)
     {
+        if (Clipboard.ContainsImage() && Clipboard.GetImage() is { } image)
+        {
+            e.CancelCommand();
+            var p = Editor.CaretPosition.Paragraph ?? Editor.Document.Blocks.OfType<Paragraph>().LastOrDefault();
+            if (p is null) return;
+
+            string fileName = ImageStore.SavePng(image);
+            var strip = NoteDocument.AttachImage(p, fileName);
+            WireImageStrip(strip);
+            Editor.CaretPosition = NoteDocument.TextEnd(p);
+            MarkTextDirty();
+            return;
+        }
+
         string? text = e.DataObject.GetData(DataFormats.UnicodeText) as string
                        ?? e.DataObject.GetData(DataFormats.Text) as string;
         e.CancelCommand();
@@ -561,6 +597,101 @@ public partial class EditorWindow : Window
         Editor.Selection.Text = text.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", Environment.NewLine);
         Editor.CaretPosition = Editor.Selection.End;
         Editor.Selection.Select(Editor.CaretPosition, Editor.CaretPosition);
+    }
+
+    // ================================================================ screenshots
+
+    private void WireImageStrips()
+    {
+        foreach (var p in Editor.Document.Blocks.OfType<Paragraph>())
+        {
+            if (NoteDocument.ImageStripOf(p) is { } strip)
+                WireImageStrip(strip);
+        }
+    }
+
+    private void WireImageStrip(ImageStrip strip)
+    {
+        strip.ImageClicked -= OpenImagePreview;
+        strip.ImageClicked += OpenImagePreview;
+        strip.DeleteRequested -= ConfirmDeleteImage;
+        strip.DeleteRequested += ConfirmDeleteImage;
+    }
+
+    private void OpenImagePreview(string fileName)
+    {
+        var preview = new ImagePreviewWindow(fileName, Note.Color) { Owner = this };
+        preview.DeleteRequested += () => RemoveImageFromDocument(fileName);
+        preview.ShowDialog();
+    }
+
+    private void ConfirmDeleteImage(ImageStrip strip, string fileName)
+    {
+        var result = MessageBox.Show(
+            this,
+            "Remove this screenshot from the note?\n(It will be kept in trash for 10 days.)",
+            "Remove screenshot",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+        if (result != MessageBoxResult.Yes) return;
+
+        RemoveImageFromParagraph(FindParagraphForStrip(strip), fileName);
+    }
+
+    private void RemoveImageFromDocument(string fileName)
+    {
+        foreach (var p in Editor.Document.Blocks.OfType<Paragraph>())
+        {
+            if (NoteDocument.ImageStripOf(p) is { } strip && strip.Files.Contains(fileName))
+            {
+                RemoveImageFromParagraph(p, fileName);
+                return;
+            }
+        }
+    }
+
+    private void RemoveImageFromParagraph(Paragraph? p, string fileName)
+    {
+        if (p is null) return;
+        NoteDocument.RemoveImage(p, fileName);
+        ImageStore.MoveToTrash(fileName);
+        MarkTextDirty();
+    }
+
+    private Paragraph? FindParagraphForStrip(ImageStrip strip) =>
+        Editor.Document.Blocks.OfType<Paragraph>()
+            .FirstOrDefault(p => ReferenceEquals(NoteDocument.ImageStripOf(p), strip));
+
+    private bool GuardImageStripKey(Key key)
+    {
+        if (!Editor.Selection.IsEmpty)
+        {
+            return Editor.Document.Blocks.OfType<Paragraph>().Any(p =>
+                NoteDocument.ImageStripOf(p) is not null &&
+                p.ContentEnd.CompareTo(Editor.Selection.Start) >= 0 &&
+                NoteDocument.TextEnd(p).CompareTo(Editor.Selection.End) <= 0);
+        }
+
+        var caret = Editor.CaretPosition;
+        var p = caret.Paragraph;
+        if (p is null) return false;
+
+        if (key == Key.Back)
+        {
+            if (NoteDocument.ImageStripOf(p) is not null && caret.CompareTo(NoteDocument.TextEnd(p)) > 0)
+            {
+                Editor.CaretPosition = NoteDocument.TextEnd(p);
+                return true;
+            }
+            if (caret.CompareTo(p.ContentStart) == 0 && p.PreviousBlock is Paragraph prev && NoteDocument.ImageStripOf(prev) is not null)
+                return true;
+        }
+        else if (key == Key.Delete)
+        {
+            if (NoteDocument.ImageStripOf(p) is not null && caret.CompareTo(NoteDocument.TextEnd(p)) >= 0)
+                return true;
+        }
+        return false;
     }
 
     // ================================================================ formatting

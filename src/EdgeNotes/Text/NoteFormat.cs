@@ -13,7 +13,13 @@ public enum LineKind
 }
 
 /// <summary>One parsed line of a note.</summary>
-public sealed record NoteLine(LineKind Kind, string Text, int Indent = 0, bool Checked = false, int Number = 0);
+public sealed record NoteLine(
+    LineKind Kind,
+    string Text,
+    int Indent = 0,
+    bool Checked = false,
+    int Number = 0,
+    IReadOnlyList<string>? Images = null);
 
 /// <summary>A run of text with the same formatting.</summary>
 public sealed record TextSpan(string Text, bool Bold, bool Italic, bool Underline, bool Strike, string? Link = null, bool Blackout = false);
@@ -44,6 +50,9 @@ public static partial class NoteFormat
     [GeneratedRegex(@"\G\[(?<text>[^\]]+)\]\((?<url>[^)\s]+)\)")]
     private static partial Regex Link();
 
+    [GeneratedRegex(@"!\[img\]\((?<file>[^)\s]+)\)")]
+    private static partial Regex ImageTag();
+
     /// <summary>Symbols that can be written as "\x" to mean a literal x.</summary>
     public const string EscapableChars = @"\*~[]()<>-.•#";
 
@@ -61,17 +70,42 @@ public static partial class NoteFormat
         {
             Match m;
             if ((m = CheckLine().Match(raw)).Success)
-                result.Add(new NoteLine(LineKind.Check, m.Groups["text"].Value, IndentLevel(m),
-                                        Checked: m.Groups["mark"].Value is "x" or "X"));
+            {
+                var (text, images) = ExtractImages(m.Groups["text"].Value);
+                result.Add(new NoteLine(LineKind.Check, text, IndentLevel(m),
+                                        Checked: m.Groups["mark"].Value is "x" or "X", Images: images));
+            }
             else if ((m = BulletLine().Match(raw)).Success)
-                result.Add(new NoteLine(LineKind.Bullet, m.Groups["text"].Value, IndentLevel(m)));
+            {
+                var (text, images) = ExtractImages(m.Groups["text"].Value);
+                result.Add(new NoteLine(LineKind.Bullet, text, IndentLevel(m), Images: images));
+            }
             else if ((m = NumberedLine().Match(raw)).Success)
-                result.Add(new NoteLine(LineKind.Numbered, m.Groups["text"].Value, IndentLevel(m),
-                                        Number: int.Parse(m.Groups["num"].Value)));
+            {
+                var (text, images) = ExtractImages(m.Groups["text"].Value);
+                result.Add(new NoteLine(LineKind.Numbered, text, IndentLevel(m),
+                                        Number: int.Parse(m.Groups["num"].Value), Images: images));
+            }
             else
-                result.Add(new NoteLine(LineKind.Paragraph, raw));
+            {
+                var (text, images) = ExtractImages(raw);
+                result.Add(new NoteLine(LineKind.Paragraph, text, Images: images));
+            }
         }
         return result;
+    }
+
+    private static (string Text, IReadOnlyList<string>? Images) ExtractImages(string input)
+    {
+        var matches = ImageTag().Matches(input);
+        if (matches.Count == 0) return (input, null);
+
+        var images = new List<string>(matches.Count);
+        foreach (Match match in matches)
+            images.Add(match.Groups["file"].Value);
+
+        string cleaned = ImageTag().Replace(input, "");
+        return (cleaned, images);
     }
 
     /// <summary>Splits one line into runs of bold / italic / underline / strike / link text.</summary>

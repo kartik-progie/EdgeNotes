@@ -85,6 +85,8 @@ public partial class App : Application
         // ---- data
         _store = new NoteStore();
         _store.Load();
+        ImageStore.Initialize(_store.Folder);
+        ImageStore.CleanupTrash();
 
         _settingsStore = new SettingsStore(_store.Folder);
         string? settingsError = null;
